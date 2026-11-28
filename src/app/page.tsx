@@ -3,7 +3,6 @@
 import React, { useState } from 'react';
 import { StoreProvider, useStore } from '../context/StoreContext';
 import Header from '../components/Header';
-import HeroSection from '../components/HeroSection';
 import ProductCard from '../components/ProductCard';
 import CartDrawer from '../components/CartDrawer';
 import CheckoutModal from '../components/CheckoutModal';
@@ -38,9 +37,6 @@ function StoreContent() {
       <main className="flex-1">
         {currentView === 'store' && (
           <div>
-            {/* Hero Banner */}
-            <HeroSection />
-
             {/* Products Section */}
             <section id="products-section" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
               
