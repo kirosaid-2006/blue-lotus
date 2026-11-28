@@ -19,6 +19,7 @@ import {
   INITIAL_GOVERNORATES,
   INITIAL_SETTINGS,
 } from '../data/initialData';
+import { getSupabaseClient, isSupabaseConfigured, resetSupabaseClient } from '../lib/supabase';
 
 export interface CartItem {
   product: Product;
@@ -47,6 +48,11 @@ interface StoreContextType {
   currentView: 'store' | 'admin' | 'tracking';
   setCurrentView: (view: 'store' | 'admin' | 'tracking') => void;
   
+  // Cloud Database (Supabase) Sync
+  isCloudConnected: boolean;
+  saveSupabaseConfig: (url: string, key: string) => Promise<boolean>;
+  disconnectSupabase: () => void;
+
   // Store Settings (WhatsApp & Social Links)
   storeSettings: StoreSettings;
   updateOfficialWhatsApp: (newNumber: string) => void;
@@ -126,9 +132,209 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [currentView, setCurrentView] = useState<'store' | 'admin' | 'tracking'>('store');
 
+  // Supabase Cloud State
+  const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
+
   // Admin Auth State - Default password set to 'andro_abdo'
   const [adminPassword, setAdminPassword] = useState<string>('andro_abdo');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
+
+  // Database mappers
+  const mapDbProductToApp = useCallback((db: any): Product => ({
+    id: db.id,
+    name: db.name,
+    nameEn: db.name_en || '',
+    category: db.category || 'عام',
+    price: Number(db.price),
+    originalPrice: db.original_price ? Number(db.original_price) : undefined,
+    stock: Number(db.stock ?? 20),
+    description: db.description || '',
+    image: db.image || '',
+    rating: Number(db.rating ?? 5),
+    reviewsCount: Number(db.reviews_count ?? 10),
+    isFeatured: Boolean(db.is_featured),
+  }), []);
+
+  const mapDbPromoToApp = useCallback((db: any): PromoCode => ({
+    id: db.id,
+    code: db.code,
+    marketerName: db.marketer_name,
+    marketerPhone: db.marketer_phone || '',
+    discountType: db.discount_type || 'percentage',
+    discountValue: Number(db.discount_value ?? 10),
+    targetType: db.target_type || 'all',
+    targetProductId: db.target_product_id || undefined,
+    targetProductName: db.target_product_name || undefined,
+    productRules: Array.isArray(db.product_rules) ? db.product_rules : [],
+    maxUses: Number(db.max_uses ?? 50),
+    currentUses: Number(db.current_uses ?? 0),
+    expiryDate: db.expiry_date || '2027-12-31',
+    commissionType: db.commission_type || 'percentage',
+    commissionValue: Number(db.commission_value ?? 15),
+    isActive: Boolean(db.is_active ?? true),
+    createdAt: db.created_at ? new Date(db.created_at).toISOString().split('T')[0] : '2026-01-01',
+  }), []);
+
+  const mapDbOrderToApp = useCallback((db: any): Order => ({
+    id: db.id,
+    orderNumber: db.order_number,
+    customerName: db.customer_name,
+    customerPhone: db.customer_phone,
+    customerWhatsapp: db.customer_whatsapp || undefined,
+    governorate: db.governorate,
+    address: db.address,
+    notes: db.notes || undefined,
+    items: Array.isArray(db.items) ? db.items : [],
+    subtotal: Number(db.subtotal ?? 0),
+    discount: Number(db.discount ?? 0),
+    shippingCost: Number(db.shipping_cost ?? 0),
+    total: Number(db.total ?? 0),
+    promoCodeUsed: db.promo_code_used || undefined,
+    marketerName: db.marketer_name || undefined,
+    marketerCommission: db.marketer_commission ? Number(db.marketer_commission) : 0,
+    status: (db.status as OrderStatus) || 'pending',
+    createdAt: db.created_at,
+    updatedAt: db.updated_at,
+  }), []);
+
+  const loadFromSupabase = useCallback(async (client: any) => {
+    if (!client) return;
+    try {
+      // 1. Products
+      const { data: prods, error: pErr } = await client.from('products').select('*').order('created_at', { ascending: false });
+      if (!pErr && prods && prods.length > 0) {
+        const mapped = prods.map(mapDbProductToApp);
+        setProducts(mapped);
+        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
+      }
+
+      // 2. Promo Codes
+      const { data: codes, error: cErr } = await client.from('promo_codes').select('*').order('created_at', { ascending: false });
+      if (!cErr && codes) {
+        const mapped = codes.map(mapDbPromoToApp);
+        setPromoCodes(mapped);
+        localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
+      }
+
+      // 3. Orders
+      const { data: ords, error: oErr } = await client.from('orders').select('*').order('created_at', { ascending: false });
+      if (!oErr && ords) {
+        const mapped = ords.map(mapDbOrderToApp);
+        setOrders(mapped);
+        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
+      }
+
+      // 4. Store Settings
+      const { data: sets, error: sErr } = await client.from('store_settings').select('*').eq('id', 'singleton').maybeSingle();
+      if (!sErr && sets) {
+        const updatedSettings: StoreSettings = {
+          officialWhatsApp: sets.official_whatsapp || '01012345678',
+          socialLinks: Array.isArray(sets.social_links) ? sets.social_links : INITIAL_SETTINGS.socialLinks,
+        };
+        setStoreSettings(updatedSettings);
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updatedSettings));
+        if (sets.admin_password) {
+          setAdminPassword(sets.admin_password);
+          localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, sets.admin_password);
+        }
+        if (sets.free_shipping_threshold) {
+          setFreeShippingThreshold(Number(sets.free_shipping_threshold));
+        }
+      }
+
+      // 5. Governorates
+      const { data: govs, error: gErr } = await client.from('governorates').select('*').order('cost', { ascending: true });
+      if (!gErr && govs && govs.length > 0) {
+        const mapped: GovernorateShipping[] = govs.map((g: any) => ({
+          id: g.id,
+          nameAr: g.name_ar,
+          nameEn: g.name_en,
+          cost: Number(g.cost),
+        }));
+        setGovernorates(mapped);
+        localStorage.setItem(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
+      }
+    } catch (err) {
+      console.warn('Supabase fetch error:', err);
+    }
+  }, [mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
+
+  // Connect & Realtime Sync with Supabase on mount
+  useEffect(() => {
+    if (isSupabaseConfigured()) {
+      const client = getSupabaseClient();
+      if (client) {
+        setIsCloudConnected(true);
+        loadFromSupabase(client);
+
+        // Realtime Subscription across tables
+        const channel = client
+          .channel('public_store_realtime')
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
+            client.from('products').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
+              if (data) setProducts(data.map(mapDbProductToApp));
+            });
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'promo_codes' }, () => {
+            client.from('promo_codes').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
+              if (data) setPromoCodes(data.map(mapDbPromoToApp));
+            });
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+            client.from('orders').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
+              if (data) setOrders(data.map(mapDbOrderToApp));
+            });
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, () => {
+            client.from('store_settings').select('*').eq('id', 'singleton').maybeSingle().then(({ data }: any) => {
+              if (data) {
+                setStoreSettings({
+                  officialWhatsApp: data.official_whatsapp || '01012345678',
+                  socialLinks: Array.isArray(data.social_links) ? data.social_links : INITIAL_SETTINGS.socialLinks,
+                });
+                if (data.admin_password) setAdminPassword(data.admin_password);
+                if (data.free_shipping_threshold) setFreeShippingThreshold(Number(data.free_shipping_threshold));
+              }
+            });
+          })
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'governorates' }, () => {
+            client.from('governorates').select('*').order('cost', { ascending: true }).then(({ data }: any) => {
+              if (data) setGovernorates(data.map((g: any) => ({ id: g.id, nameAr: g.name_ar, nameEn: g.name_en, cost: Number(g.cost) })));
+            });
+          })
+          .subscribe();
+
+        return () => {
+          client.removeChannel(channel);
+        };
+      }
+    }
+  }, [loadFromSupabase, mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
+
+  const saveSupabaseConfig = async (url: string, key: string): Promise<boolean> => {
+    try {
+      localStorage.setItem('blue_lotus_supabase_url', url.trim());
+      localStorage.setItem('blue_lotus_supabase_key', key.trim());
+      const client = resetSupabaseClient();
+      if (!client) return false;
+      const { error } = await client.from('products').select('id').limit(1);
+      if (!error) {
+        setIsCloudConnected(true);
+        loadFromSupabase(client);
+        return true;
+      }
+      return false;
+    } catch (e) {
+      return false;
+    }
+  };
+
+  const disconnectSupabase = () => {
+    localStorage.removeItem('blue_lotus_supabase_url');
+    localStorage.removeItem('blue_lotus_supabase_key');
+    resetSupabaseClient();
+    setIsCloudConnected(false);
+  };
 
   // Initialize from LocalStorage
   useEffect(() => {
@@ -217,6 +423,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('store_settings').upsert({ id: 'singleton', official_whatsapp: cleanNumber, updated_at: new Date().toISOString() }).then();
+    }
   };
 
   const addSocialLink = (linkData: Omit<SocialLink, 'id'>) => {
@@ -232,6 +442,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
       } catch (e) {}
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('store_settings').upsert({ id: 'singleton', social_links: updated.socialLinks, updated_at: new Date().toISOString() }).then();
+      }
       return updated;
     });
   };
@@ -247,6 +461,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
       } catch (e) {}
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('store_settings').upsert({ id: 'singleton', social_links: updated.socialLinks, updated_at: new Date().toISOString() }).then();
+      }
       return updated;
     });
   };
@@ -260,6 +478,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       try {
         localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updated));
       } catch (e) {}
+      const client = getSupabaseClient();
+      if (client) {
+        client.from('store_settings').upsert({ id: 'singleton', social_links: updated.socialLinks, updated_at: new Date().toISOString() }).then();
+      }
       return updated;
     });
   };
@@ -291,6 +513,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, cleanPwd);
     } catch (e) {}
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('store_settings').upsert({ id: 'singleton', admin_password: cleanPwd, updated_at: new Date().toISOString() }).then();
+    }
   };
 
   const clearAllOrders = () => {
@@ -298,6 +524,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     try {
       localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify([]));
     } catch (e) {}
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('orders').delete().neq('id', 'non_existent_id').then();
+    }
   };
 
   // Cart operations
@@ -344,7 +574,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   };
 
-  // Products CRUD with synchronous LocalStorage persistence
+  // Products CRUD with synchronous LocalStorage & Supabase persistence
   const addProduct = (prodData: Omit<Product, 'id'>) => {
     const newProduct: Product = {
       ...prodData,
@@ -357,6 +587,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('products').insert({
+        id: newProduct.id,
+        name: newProduct.name,
+        name_en: newProduct.nameEn,
+        category: newProduct.category,
+        price: newProduct.price,
+        original_price: newProduct.originalPrice || null,
+        stock: newProduct.stock,
+        description: newProduct.description,
+        image: newProduct.image,
+        rating: newProduct.rating,
+        reviews_count: newProduct.reviewsCount,
+        is_featured: newProduct.isFeatured ?? true,
+      }).then();
+    }
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
@@ -367,6 +614,19 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      const dbUpdates: any = {};
+      if (updates.name !== undefined) dbUpdates.name = updates.name;
+      if (updates.nameEn !== undefined) dbUpdates.name_en = updates.nameEn;
+      if (updates.category !== undefined) dbUpdates.category = updates.category;
+      if (updates.price !== undefined) dbUpdates.price = updates.price;
+      if (updates.originalPrice !== undefined) dbUpdates.original_price = updates.originalPrice;
+      if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
+      if (updates.description !== undefined) dbUpdates.description = updates.description;
+      if (updates.image !== undefined) dbUpdates.image = updates.image;
+      client.from('products').update(dbUpdates).eq('id', id).then();
+    }
   };
 
   const deleteProduct = (id: string) => {
@@ -378,9 +638,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return updated;
     });
     removeFromCart(id);
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('products').delete().eq('id', id).then();
+    }
   };
 
-  // Promo Code CRUD with synchronous LocalStorage persistence
+  // Promo Code CRUD with synchronous LocalStorage & Supabase persistence
   const addPromoCode = (codeData: Omit<PromoCode, 'id' | 'currentUses' | 'createdAt'>) => {
     const newCode: PromoCode = {
       ...codeData,
@@ -396,6 +660,27 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('promo_codes').insert({
+        id: newCode.id,
+        code: newCode.code,
+        marketer_name: newCode.marketerName,
+        marketer_phone: newCode.marketerPhone,
+        discount_type: newCode.discountType,
+        discount_value: newCode.discountValue,
+        target_type: newCode.targetType || 'all',
+        target_product_id: newCode.targetProductId || null,
+        target_product_name: newCode.targetProductName || null,
+        product_rules: newCode.productRules || [],
+        max_uses: newCode.maxUses,
+        current_uses: newCode.currentUses,
+        expiry_date: newCode.expiryDate,
+        commission_type: newCode.commissionType,
+        commission_value: newCode.commissionValue,
+        is_active: newCode.isActive,
+      }).then();
+    }
   };
 
   const updatePromoCode = (id: string, updates: Partial<PromoCode>) => {
@@ -414,6 +699,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      const dbUpdates: any = {};
+      if (updates.code !== undefined) dbUpdates.code = updates.code.trim().toUpperCase();
+      if (updates.marketerName !== undefined) dbUpdates.marketer_name = updates.marketerName;
+      if (updates.marketerPhone !== undefined) dbUpdates.marketer_phone = updates.marketerPhone;
+      if (updates.discountType !== undefined) dbUpdates.discount_type = updates.discountType;
+      if (updates.discountValue !== undefined) dbUpdates.discount_value = updates.discountValue;
+      if (updates.productRules !== undefined) dbUpdates.product_rules = updates.productRules;
+      if (updates.maxUses !== undefined) dbUpdates.max_uses = updates.maxUses;
+      if (updates.currentUses !== undefined) dbUpdates.current_uses = updates.currentUses;
+      if (updates.expiryDate !== undefined) dbUpdates.expiry_date = updates.expiryDate;
+      if (updates.commissionType !== undefined) dbUpdates.commission_type = updates.commissionType;
+      if (updates.commissionValue !== undefined) dbUpdates.commission_value = updates.commissionValue;
+      if (updates.isActive !== undefined) dbUpdates.is_active = updates.isActive;
+      client.from('promo_codes').update(dbUpdates).eq('id', id).then();
+    }
   };
 
   const deletePromoCode = (id: string) => {
@@ -424,6 +726,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('promo_codes').delete().eq('id', id).then();
+    }
   };
 
   // Validate Promo Code (Handles both "All Products" and "Specific Product")
@@ -667,6 +973,38 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return updated;
     });
 
+    // Supabase Persistence for Order
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('orders').insert({
+        id: newOrder.id,
+        order_number: newOrder.orderNumber,
+        customer_name: newOrder.customerName,
+        customer_phone: newOrder.customerPhone,
+        customer_whatsapp: newOrder.customerWhatsapp || null,
+        governorate: newOrder.governorate,
+        address: newOrder.address,
+        notes: newOrder.notes || null,
+        items: newOrder.items,
+        subtotal: newOrder.subtotal,
+        discount: newOrder.discount,
+        shipping_cost: newOrder.shippingCost,
+        total: newOrder.total,
+        promo_code_used: newOrder.promoCodeUsed || null,
+        marketer_name: newOrder.marketerName || null,
+        marketer_commission: newOrder.marketerCommission || 0,
+        status: newOrder.status,
+        created_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      }).then();
+
+      // Deduct stock in Supabase
+      cart.forEach((c) => {
+        const remainingStock = Math.max(0, c.product.stock - c.quantity);
+        client.from('products').update({ stock: remainingStock }).eq('id', c.product.id).then();
+      });
+    }
+
     clearCart();
     return newOrder;
   };
@@ -687,6 +1025,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('orders').update({ status, updated_at: new Date().toISOString() }).eq('id', orderId).then();
+    }
   };
 
   const deleteOrder = (orderId: string) => {
@@ -697,6 +1039,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('orders').delete().eq('id', orderId).then();
+    }
   };
 
   const updateGovernorateCost = (id: string, newCost: number) => {
@@ -707,6 +1053,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('governorates').update({ cost: newCost }).eq('id', id).then();
+    }
+  };
+
+  const handleSetFreeShippingThreshold = (val: number) => {
+    setFreeShippingThreshold(val);
+    const client = getSupabaseClient();
+    if (client) {
+      client.from('store_settings').upsert({ id: 'singleton', free_shipping_threshold: val, updated_at: new Date().toISOString() }).then();
+    }
   };
 
   const generateWhatsAppLink = (order: Order): string => {
@@ -756,6 +1114,9 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
         setIsCheckoutOpen,
         currentView,
         setCurrentView,
+        isCloudConnected,
+        saveSupabaseConfig,
+        disconnectSupabase,
         storeSettings,
         updateOfficialWhatsApp,
         addSocialLink,
@@ -782,7 +1143,7 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
         updateOrderStatus,
         deleteOrder,
         updateGovernorateCost,
-        setFreeShippingThreshold,
+        setFreeShippingThreshold: handleSetFreeShippingThreshold,
         generateWhatsAppLink,
       }}
     >

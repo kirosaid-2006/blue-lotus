@@ -37,6 +37,7 @@ import {
   ChevronDown,
   ChevronUp,
   Layers,
+  Database,
 } from 'lucide-react';
 
 export default function AdminDashboard() {
@@ -67,7 +68,50 @@ export default function AdminDashboard() {
     updateOfficialWhatsApp,
     addSocialLink,
     deleteSocialLink,
+    isCloudConnected,
+    saveSupabaseConfig,
+    disconnectSupabase,
   } = useStore();
+
+  // Supabase Cloud Config Form
+  const [supabaseUrlInput, setSupabaseUrlInput] = useState('');
+  const [supabaseKeyInput, setSupabaseKeyInput] = useState('');
+  const [isTestingSupabase, setIsTestingSupabase] = useState(false);
+  const [supabaseTestMsg, setSupabaseTestMsg] = useState<{ success: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const storedUrl = localStorage.getItem('blue_lotus_supabase_url') || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+      const storedKey = localStorage.getItem('blue_lotus_supabase_key') || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+      setSupabaseUrlInput(storedUrl);
+      setSupabaseKeyInput(storedKey);
+    }
+  }, []);
+
+  const handleConnectSupabase = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!supabaseUrlInput.trim() || !supabaseKeyInput.trim()) {
+      setSupabaseTestMsg({ success: false, text: 'من فضلك أدخل كل من رابط المشروع (Project URL) ومفتاح الـ Anon Key' });
+      return;
+    }
+    setIsTestingSupabase(true);
+    setSupabaseTestMsg(null);
+    try {
+      const ok = await saveSupabaseConfig(supabaseUrlInput, supabaseKeyInput);
+      if (ok) {
+        setSupabaseTestMsg({ success: true, text: '✓ تم الاتصال بقاعدة بيانات Supabase بنجاح! التحديث اللحظي مفعّل الآن بين كل الأجهزة.' });
+      } else {
+        setSupabaseTestMsg({
+          success: false,
+          text: 'تعذر الاتصال بـ Supabase. تأكد من صحة الرابط والمفتاح، وأنك قمت بتشغيل كود الـ SQL (supabase_schema.sql) في الـ SQL Editor لإنشاء الجداول.',
+        });
+      }
+    } catch (err) {
+      setSupabaseTestMsg({ success: false, text: 'حدث خطأ أثناء فحص الاتصال.' });
+    } finally {
+      setIsTestingSupabase(false);
+    }
+  };
 
   // Login form state
   const [passwordInput, setPasswordInput] = useState('');
@@ -1716,6 +1760,127 @@ export default function AdminDashboard() {
                 )}
               </div>
 
+            </div>
+
+            {/* SECTION 3: SUPABASE CLOUD DATABASE SYNC */}
+            <div className="p-6 rounded-2xl bg-[#091526]/90 border border-amber-500/30 space-y-5 shadow-lg">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center justify-center">
+                    <Database className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
+                      <span>ربط قاعدة بيانات سوبابيز السحابية (Supabase Cloud Sync)</span>
+                    </h4>
+                    <p className="text-xs text-slate-400">
+                      لربط المتجر مركزياً ومزامنة المنتجات والأوردرات والمسوقين لحظياً بين كافة الأجهزة وتليفونات العملاء
+                    </p>
+                  </div>
+                </div>
+
+                <div>
+                  {isCloudConnected ? (
+                    <span className="px-3 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                      <span>متصل سحابياً (Real-time Sync مفعّل)</span>
+                    </span>
+                  ) : (
+                    <span className="px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-amber-400"></span>
+                      <span>تخزين محلي (غير مربوط بسوبابيز بعد)</span>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Instructions Callout */}
+              <div className="p-4 rounded-xl bg-[#050b14] border border-amber-500/20 space-y-2 text-xs">
+                <div className="font-bold text-amber-300">📌 خطوات الربط السريع المجاني (دقيقة واحدة):</div>
+                <ol className="list-decimal list-inside space-y-1.5 text-slate-300">
+                  <li>افتح موقع <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline font-bold">Supabase.com</a> وسجل بحساب GitHub الخاص بك، ثم أنشئ مشروعاً جديداً (New Project).</li>
+                  <li>من القائمة الجانبية في Supabase اضغط على <b>SQL Editor</b>، وافتح ملف <code className="text-amber-300">supabase_schema.sql</code> الموجود في مشروعك، وانسخ كل محتواه والصقه هناك ثم اضغط <b>Run</b> (يقوم بإنشاء الجداول فوراً).</li>
+                  <li>من <b>Project Settings → Data API</b>، انسخ <b>Project URL</b> ومفتاح <b>anon public key</b> وضعهما في الخانات التالية واضغط <b>ربط واختبار الاتصال</b>.</li>
+                </ol>
+              </div>
+
+              {supabaseTestMsg && (
+                <div
+                  className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                    supabaseTestMsg.success
+                      ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300'
+                      : 'bg-red-950/80 border-red-500/40 text-red-300'
+                  }`}
+                >
+                  {supabaseTestMsg.success ? (
+                    <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+                  )}
+                  <span>{supabaseTestMsg.text}</span>
+                </div>
+              )}
+
+              {/* Credentials Form */}
+              <form onSubmit={handleConnectSupabase} className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">
+                      Project URL (رابط المشروع):
+                    </label>
+                    <input
+                      type="url"
+                      required
+                      placeholder="https://xyzproject.supabase.co"
+                      value={supabaseUrlInput}
+                      onChange={(e) => setSupabaseUrlInput(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-xs focus:border-amber-400 focus:outline-none text-left"
+                      dir="ltr"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">
+                      Anon Public API Key (مفتاح الـ Anon):
+                    </label>
+                    <input
+                      type="password"
+                      required
+                      placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
+                      value={supabaseKeyInput}
+                      onChange={(e) => setSupabaseKeyInput(e.target.value)}
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-xs focus:border-amber-400 focus:outline-none text-left"
+                      dir="ltr"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <button
+                    type="submit"
+                    disabled={isTestingSupabase}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                  >
+                    <Database className="w-4 h-4" />
+                    <span>{isTestingSupabase ? 'جاري فحص الاتصال...' : 'ربط واختبار الاتصال السحابي'}</span>
+                  </button>
+
+                  {isCloudConnected && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm('هل ترغب في فصل الاتصال السحابي والعودة للتخزين المحلي؟')) {
+                          disconnectSupabase();
+                          setSupabaseTestMsg({ success: false, text: 'تم فصل الربط السحابي والعودة للوضع المحلي.' });
+                        }
+                      }}
+                      className="px-4 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 font-bold text-xs cursor-pointer transition-all"
+                    >
+                      فصل الربط السحابي
+                    </button>
+                  )}
+                </div>
+              </form>
             </div>
 
           </div>
