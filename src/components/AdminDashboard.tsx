@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import Image from 'next/image';
 import { useStore } from '../context/StoreContext';
-import { Product, PromoCode, Order, OrderStatus, SocialPlatform, PromoTargetType } from '../types';
+import { Product, PromoCode, Order, OrderStatus, SocialPlatform, PromoTargetType, MarketerProductRule } from '../types';
 import {
   TrendingUp,
   Package,
@@ -34,6 +34,9 @@ import {
   MessageCircle,
   ExternalLink,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Layers,
 } from 'lucide-react';
 
 export default function AdminDashboard() {
@@ -109,8 +112,23 @@ export default function AdminDashboard() {
   const [newCodeTargetProdId, setNewCodeTargetProdId] = useState<string>('');
   const [newCodeMaxUses, setNewCodeMaxUses] = useState<number>(50);
   const [newCodeExpiry, setNewCodeExpiry] = useState<string>('2027-12-31');
-  const [newCodeCommType, setNewCodeCommType] = useState<'percentage' | 'fixed'>('fixed');
-  const [newCodeCommValue, setNewCodeCommValue] = useState<number>(40);
+  const [newCodeCommType, setNewCodeCommType] = useState<'percentage' | 'fixed'>('percentage');
+  const [newCodeCommValue, setNewCodeCommValue] = useState<number>(15);
+
+  // Marketer Product Rules & Quick Fill State
+  const [newCodeProductRules, setNewCodeProductRules] = useState<MarketerProductRule[]>([]);
+  const [quickCustomerDiscountType, setQuickCustomerDiscountType] = useState<'percentage' | 'fixed'>('percentage');
+  const [quickCustomerDiscountValue, setQuickCustomerDiscountValue] = useState<number>(10);
+  const [quickMarketerCommissionType, setQuickMarketerCommissionType] = useState<'percentage' | 'fixed'>('percentage');
+  const [quickMarketerCommissionValue, setQuickMarketerCommissionValue] = useState<number>(15);
+  const [expandedPromoIds, setExpandedPromoIds] = useState<Record<string, boolean>>({});
+
+  const toggleExpandPromo = (id: string) => {
+    setExpandedPromoIds((prev) => ({
+      ...prev,
+      [id]: !prev[id],
+    }));
+  };
 
   // Store Settings State (WhatsApp & Social Links)
   const [tempWhatsApp, setTempWhatsApp] = useState<string>(storeSettings?.officialWhatsApp || '');
@@ -361,7 +379,7 @@ export default function AdminDashboard() {
     setEditingProduct(null);
   };
 
-  // Handle Add Promo Code Submit
+  // Handle Add / Edit Promo Code Submit
   const handleSavePromoCode = (e: React.FormEvent) => {
     e.preventDefault();
     const targetProd = products.find((p) => p.id === newCodeTargetProdId);
@@ -379,6 +397,7 @@ export default function AdminDashboard() {
         discountType: newCodeType,
         discountValue: Number(newCodeValue),
         ...targetData,
+        productRules: newCodeProductRules,
         maxUses: Number(newCodeMaxUses),
         expiryDate: newCodeExpiry,
         commissionType: newCodeCommType,
@@ -393,6 +412,7 @@ export default function AdminDashboard() {
         discountType: newCodeType,
         discountValue: Number(newCodeValue),
         ...targetData,
+        productRules: newCodeProductRules,
         maxUses: Number(newCodeMaxUses),
         expiryDate: newCodeExpiry,
         commissionType: newCodeCommType,
@@ -417,6 +437,30 @@ export default function AdminDashboard() {
     setNewCodeExpiry(promo.expiryDate);
     setNewCodeCommType(promo.commissionType);
     setNewCodeCommValue(promo.commissionValue);
+
+    // Merge existing product rules with all current products
+    const existingRules = promo.productRules || [];
+    const mergedRules: MarketerProductRule[] = products.map((p) => {
+      const match = existingRules.find((r) => r.productId === p.id);
+      if (match) {
+        return {
+          ...match,
+          productName: p.name,
+          productPrice: p.price,
+        };
+      }
+      return {
+        productId: p.id,
+        productName: p.name,
+        productPrice: p.price,
+        discountType: promo.discountType || 'percentage',
+        discountValue: promo.discountValue || 10,
+        commissionType: promo.commissionType || 'percentage',
+        commissionValue: promo.commissionValue || 15,
+        isEnabled: true,
+      };
+    });
+    setNewCodeProductRules(mergedRules);
     setIsAddPromoOpen(true);
   };
 
@@ -430,9 +474,43 @@ export default function AdminDashboard() {
     setNewCodeTargetProdId(products[0]?.id || '');
     setNewCodeMaxUses(50);
     setNewCodeExpiry('2027-12-31');
-    setNewCodeCommType('fixed');
-    setNewCodeCommValue(40);
+    setNewCodeCommType('percentage');
+    setNewCodeCommValue(15);
     setEditingPromo(null);
+
+    const initialRules: MarketerProductRule[] = products.map((p) => ({
+      productId: p.id,
+      productName: p.name,
+      productPrice: p.price,
+      discountType: 'percentage',
+      discountValue: 10,
+      commissionType: 'percentage',
+      commissionValue: 15,
+      isEnabled: true,
+    }));
+    setNewCodeProductRules(initialRules);
+  };
+
+  const handleApplyQuickRulesToAll = () => {
+    setNewCodeProductRules((prev) =>
+      prev.map((r) => ({
+        ...r,
+        discountType: quickCustomerDiscountType,
+        discountValue: Number(quickCustomerDiscountValue) || 0,
+        commissionType: quickMarketerCommissionType,
+        commissionValue: Number(quickMarketerCommissionValue) || 0,
+        isEnabled: true,
+      }))
+    );
+  };
+
+  const handleUpdateProductRule = (
+    productId: string,
+    updates: Partial<MarketerProductRule>
+  ) => {
+    setNewCodeProductRules((prev) =>
+      prev.map((r) => (r.productId === productId ? { ...r, ...updates } : r))
+    );
   };
 
   // Status Badge Helper
@@ -1075,10 +1153,15 @@ export default function AdminDashboard() {
         {activeTab === 'promos' && (
           <div className="space-y-6">
             
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-black text-white">إدارة البرومو كود والمسوقين</h3>
-                <p className="text-xs text-slate-400">أنشئ لكل مسوق كوده الخاص، مع تحديد عمولته، نسبة الخصم، وتاريخ الانتهاء</p>
+                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                  <Users className="w-5 h-5 text-amber-400" />
+                  <span>بروفايل السيلز والتجار المسوقين</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-1">
+                  إدارة شاملة لبيانات التاجر (الاسم، الهاتف، الكود)، وجدول المنتجات بنسبة الخصم للعميل وعمولة التاجر لكل منتج
+                </p>
               </div>
 
               <button
@@ -1089,121 +1172,274 @@ export default function AdminDashboard() {
                 className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-md hover:brightness-110 flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
-                <span>إنشاء كود جديد</span>
+                <span>إضافة تاجر / كود جديد</span>
               </button>
             </div>
 
             {promoCodes.length === 0 ? (
               <div className="text-center py-16 bg-[#091526]/40 rounded-2xl border border-amber-500/10 space-y-2">
                 <Tag className="w-10 h-10 mx-auto text-slate-600 mb-2" />
-                <p className="text-slate-300 text-sm font-bold">لا يوجد أي برومو كود حالياً</p>
+                <p className="text-slate-300 text-sm font-bold">لا يوجد أي بروفايل تاجر أو كود خصم حالياً</p>
                 <p className="text-xs text-slate-500">
-                  اضغط على زر "إنشاء كود جديد" لإنشاء كود خصم خاص بمسوق محدد باسمه وعمولته.
+                  اضغط على زر "إضافة تاجر / كود جديد" لإنشاء بروفايل خاص بتاجر مع تحديد جدول المنتجات والنسب.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
                 {promoCodes.map((code) => {
                   const isExpired = new Date(code.expiryDate) < new Date();
                   const isLimitReached = code.currentUses >= code.maxUses;
+                  const isExpanded = !!expandedPromoIds[code.id];
+
+                  // Performance calculations
+                  const marketerOrders = orders.filter(
+                    (o) => o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
+                  );
+                  const totalSales = marketerOrders.reduce((sum, o) => sum + o.total, 0);
+                  const totalCommissions = marketerOrders.reduce(
+                    (sum, o) => sum + (o.marketerCommission || 0),
+                    0
+                  );
+
+                  // Clean phone for whatsapp
+                  const cleanPhone = code.marketerPhone.replace(/\s+/g, '').replace(/^0+/, '');
+                  const waReportText = encodeURIComponent(
+                    `مرحباً ${code.marketerName} 🌸\nتقرير مبيعاتك في Blue Lotus Skincare:\n• كود الخصم: ${code.code}\n• عدد الطلبات الناجحة: ${code.currentUses}\n• إجمالي مبيعاتك: ${totalSales} ج.م\n• إجمالي أرباحك المستحقة: ${totalCommissions} ج.م`
+                  );
+
+                  const rules = code.productRules && code.productRules.length > 0 ? code.productRules : [];
 
                   return (
                     <div
                       key={code.id}
                       className={`p-5 rounded-2xl bg-[#0a182b] border ${
                         !code.isActive || isExpired || isLimitReached
-                          ? 'border-slate-700 opacity-70'
-                          : 'border-amber-500/30 shadow-[0_0_15px_rgba(212,175,55,0.1)]'
-                      } space-y-4 text-right`}
+                          ? 'border-slate-700 opacity-80'
+                          : 'border-amber-500/35 shadow-[0_0_20px_rgba(212,175,55,0.08)]'
+                      } space-y-4 text-right transition-all`}
                     >
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-lg font-black text-amber-300 px-3 py-1 rounded-lg bg-amber-500/10 border border-amber-500/30">
-                          {code.code}
-                        </span>
-                        <button
-                          onClick={() => updatePromoCode(code.id, { isActive: !code.isActive })}
-                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold cursor-pointer ${
-                            code.isActive
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-slate-800 text-slate-400'
-                          }`}
-                        >
-                          {code.isActive ? 'مفعّل' : 'معطّل'}
-                        </button>
-                      </div>
-
-                      <div className="space-y-1 text-xs">
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">اسم المسوق:</span>
-                          <span className="text-white font-bold">{code.marketerName}</span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">هاتف المسوق:</span>
-                          <span className="text-amber-300 font-mono">{code.marketerPhone}</span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-400">قيمة الخصم للعميل:</span>
-                          <span className="text-emerald-400 font-bold">
-                            {code.discountValue} {code.discountType === 'percentage' ? '%' : 'ج.م'}
+                      {/* Top Bar: Code & Active Toggle */}
+                      <div className="flex items-center justify-between pb-3 border-b border-amber-500/15">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xl font-black text-amber-300 px-3.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 shadow-inner">
+                            {code.code}
                           </span>
-                        </div>
-                        <div className="flex justify-between items-center">
-                          <span className="text-slate-400">نطاق تطبيق الخصم:</span>
-                          {code.targetType === 'specific_product' ? (
-                            <span className="px-2 py-0.5 rounded-md bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[11px] font-bold">
-                              🎯 {code.targetProductName || 'منتج محدد'}
+                          {isExpired && (
+                            <span className="px-2 py-0.5 rounded-md bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] font-bold">
+                              منتهي الصلاحية
                             </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-300 border border-amber-500/20 text-[11px] font-bold">
-                              ✨ كل المنتجات
+                          )}
+                          {isLimitReached && (
+                            <span className="px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-300 border border-orange-500/30 text-[10px] font-bold">
+                              اكتمل الحد الأقصى
                             </span>
                           )}
                         </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">عمولة المسوق لكل أوردر:</span>
-                          <span className="text-amber-300 font-bold">
-                            {code.commissionValue} {code.commissionType === 'percentage' ? '%' : 'ج.م'}
-                          </span>
-                        </div>
-                        <div className="flex justify-between">
-                          <span className="text-slate-400">تاريخ الانتهاء:</span>
-                          <span className="text-slate-300 font-mono">{code.expiryDate}</span>
+
+                        <button
+                          onClick={() => updatePromoCode(code.id, { isActive: !code.isActive })}
+                          className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-all ${
+                            code.isActive
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : 'bg-slate-800 text-slate-400 border border-slate-700'
+                          }`}
+                        >
+                          {code.isActive ? '✓ مفعّل' : 'معطّل'}
+                        </button>
+                      </div>
+
+                      {/* Marketer Personal Info */}
+                      <div className="bg-[#060e1a] p-3.5 rounded-xl border border-amber-500/20 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center font-bold text-sm border border-amber-500/30">
+                              {code.marketerName ? code.marketerName.charAt(0) : 'ت'}
+                            </div>
+                            <div>
+                              <div className="text-sm font-bold text-white">{code.marketerName}</div>
+                              <div className="text-xs text-slate-400 font-mono flex items-center gap-1">
+                                <Phone className="w-3 h-3 text-amber-400 inline" />
+                                <span>{code.marketerPhone}</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {code.marketerPhone && (
+                            <a
+                              href={`https://wa.me/20${cleanPhone}?text=${waReportText}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 transition-all"
+                              title="إرسال تقرير الأرباح للتاجر على واتساب"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span className="hidden sm:inline">تقرير واتساب</span>
+                            </a>
+                          )}
                         </div>
                       </div>
 
-                      {/* Usage Progress */}
-                      <div className="space-y-1.5 pt-2 border-t border-amber-500/15">
-                        <div className="flex justify-between text-xs">
-                          <span className="text-slate-400">مرات الاستخدام:</span>
-                          <span className="text-amber-400 font-mono font-bold">
+                      {/* Marketer Performance Stats */}
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
+                          <div className="text-[11px] text-slate-400">عدد الطلبات</div>
+                          <div className="text-sm font-black text-amber-300 font-mono mt-0.5">
                             {code.currentUses} / {code.maxUses}
-                          </span>
+                          </div>
                         </div>
-                        <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+
+                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
+                          <div className="text-[11px] text-slate-400">إجمالي المبيعات</div>
+                          <div className="text-sm font-black text-emerald-400 font-mono mt-0.5">
+                            {totalSales} ج.م
+                          </div>
+                        </div>
+
+                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
+                          <div className="text-[11px] text-slate-400">أرباح التاجر المستحقة</div>
+                          <div className="text-sm font-black text-amber-400 font-mono mt-0.5">
+                            {totalCommissions} ج.م
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Progress Bar */}
+                      <div className="space-y-1">
+                        <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
                           <div
                             className="h-full bg-gradient-to-r from-amber-500 to-yellow-400"
-                            style={{ width: `${Math.min(100, (code.currentUses / code.maxUses) * 100)}%` }}
+                            style={{
+                              width: `${Math.min(100, (code.currentUses / (code.maxUses || 1)) * 100)}%`,
+                            }}
                           />
+                        </div>
+                        <div className="flex justify-between text-[11px] text-slate-400">
+                          <span>صلاحية الكود حتى:</span>
+                          <span className="font-mono text-slate-300">{code.expiryDate}</span>
                         </div>
                       </div>
 
+                      {/* Accordion Toggle: Product Rules Matrix */}
+                      <button
+                        onClick={() => toggleExpandPromo(code.id)}
+                        className="w-full py-2.5 px-3 rounded-xl bg-[#081322] hover:bg-[#0c1c33] border border-amber-500/25 text-amber-300 text-xs font-bold flex items-center justify-between cursor-pointer transition-all"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Layers className="w-4 h-4 text-amber-400" />
+                          <span>
+                            جدول المنتجات والنسب ({rules.length > 0 ? rules.length : products.length} منتج)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 text-[11px] text-slate-400">
+                          <span>{isExpanded ? 'إخفاء' : 'عرض التفاصيل'}</span>
+                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                        </div>
+                      </button>
+
+                      {/* Expanded Product Rules Matrix Table */}
+                      {isExpanded && (
+                        <div className="space-y-2 pt-2 border-t border-amber-500/15">
+                          <div className="text-xs font-bold text-slate-300 mb-1">
+                            تفاصيل خصم العميل وعمولة التاجر لكل منتج:
+                          </div>
+
+                          {rules.length > 0 ? (
+                            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                              {rules.map((rule) => {
+                                const customerDiscountAmount =
+                                  rule.discountType === 'percentage'
+                                    ? Math.round((rule.productPrice * (rule.discountValue || 0)) / 100)
+                                    : rule.discountValue || 0;
+                                const finalCustomerPrice = Math.max(0, rule.productPrice - customerDiscountAmount);
+
+                                const marketerCommissionAmount =
+                                  rule.commissionType === 'percentage'
+                                    ? Math.round((rule.productPrice * (rule.commissionValue || 0)) / 100)
+                                    : rule.commissionValue || 0;
+
+                                return (
+                                  <div
+                                    key={rule.productId}
+                                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
+                                      rule.isEnabled
+                                        ? 'bg-[#060d17] border-amber-500/20'
+                                        : 'bg-[#040810] border-slate-800 opacity-50'
+                                    }`}
+                                  >
+                                    <div className="flex-1 min-w-0">
+                                      <div className="font-bold text-white truncate">{rule.productName}</div>
+                                      <div className="text-[11px] text-slate-400">
+                                        السعر الأصلي: <span className="font-mono text-slate-300">{rule.productPrice} ج.م</span>
+                                      </div>
+                                    </div>
+
+                                    {rule.isEnabled ? (
+                                      <div className="flex items-center gap-4 text-left">
+                                        <div>
+                                          <div className="text-[10px] text-slate-400">خصم العميل:</div>
+                                          <div className="font-bold text-emerald-400 font-mono">
+                                            {rule.discountValue} {rule.discountType === 'percentage' ? '%' : 'ج.م'}
+                                            <span className="text-[10px] text-slate-400 mr-1">({finalCustomerPrice} ج.م)</span>
+                                          </div>
+                                        </div>
+
+                                        <div>
+                                          <div className="text-[10px] text-slate-400">عمولة التاجر:</div>
+                                          <div className="font-bold text-amber-300 font-mono">
+                                            {rule.commissionValue} {rule.commissionType === 'percentage' ? '%' : 'ج.م'}
+                                            <span className="text-[10px] text-slate-400 mr-1">({marketerCommissionAmount} ج.م)</span>
+                                          </div>
+                                        </div>
+                                      </div>
+                                    ) : (
+                                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-500 text-[11px]">
+                                        غير مشمول
+                                      </span>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          ) : (
+                            <div className="p-3 rounded-xl bg-[#060d17] border border-amber-500/20 text-xs space-y-1 text-slate-300">
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">نظام الخصم الافتراضي:</span>
+                                <span className="font-bold text-emerald-400">
+                                  {code.discountValue} {code.discountType === 'percentage' ? '%' : 'ج.م'}
+                                </span>
+                              </div>
+                              <div className="flex justify-between">
+                                <span className="text-slate-400">عمولة التاجر الافتراضية:</span>
+                                <span className="font-bold text-amber-300">
+                                  {code.commissionValue} {code.commissionType === 'percentage' ? '%' : 'ج.م'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-500 pt-1">
+                                يمكنك الضغط على "تعديل" لتخصيص جدول المنتجات والنسب لكل منتج على حدة.
+                              </p>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
                       {/* Actions */}
-                      <div className="flex items-center gap-2 pt-2">
+                      <div className="flex items-center gap-2 pt-2 border-t border-amber-500/15">
                         <button
                           onClick={() => openEditPromo(code)}
-                          className="flex-1 py-2 rounded-lg bg-[#0f2542] hover:bg-[#163864] text-amber-200 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1 cursor-pointer"
+                          className="flex-1 py-2 rounded-xl bg-[#0f2542] hover:bg-[#163864] text-amber-200 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
                         >
                           <Edit className="w-3.5 h-3.5" />
-                          <span>تعديل</span>
+                          <span>تعديل البروفايل والنسب</span>
                         </button>
 
                         <button
                           onClick={() => {
-                            if (confirm(`حذف كود الخصم "${code.code}"؟`)) {
+                            if (confirm(`حذف كود وبروفايل التاجر "${code.marketerName} (${code.code})"?`)) {
                               deletePromoCode(code.id);
                             }
                           }}
-                          className="p-2 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 cursor-pointer"
+                          className="p-2 rounded-xl bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 cursor-pointer transition-all"
+                          title="حذف البروفايل"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
@@ -1714,210 +1950,349 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* MODAL: ADD / EDIT PROMO CODE */}
+      {/* MODAL: ADD / EDIT PROMO CODE & MARKETER PROFILE MATRIX */}
       {isAddPromoOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-lg bg-[#0c1a2e] border border-amber-500/40 rounded-3xl p-6 shadow-2xl my-8">
-            <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4">
-              <h3 className="text-lg font-black text-white">
-                {editingPromo ? 'تعديل البرومو كود' : 'إنشاء برومو كود جديد لمسوق'}
-              </h3>
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
+          <div className="relative w-full max-w-3xl bg-[#0c1a2e] border border-amber-500/40 rounded-3xl p-5 sm:p-7 shadow-2xl my-6 max-h-[92vh] flex flex-col">
+            
+            {/* Modal Header */}
+            <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4 shrink-0">
+              <div>
+                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
+                  <Users className="w-5 h-5 text-amber-400" />
+                  <span>{editingPromo ? 'تعديل بروفايل التاجر وجدول المنتجات' : 'إنشاء بروفايل تاجر / سيلز جديد'}</span>
+                </h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  حدد كود التاجر وبياناته، ثم حدد لكل منتج الخصم للعميل وعمولة التاجر
+                </p>
+              </div>
               <button
                 onClick={() => setIsAddPromoOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer bg-slate-800/50 hover:bg-slate-800"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePromoCode} className="space-y-4 text-right text-xs">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">كود الخصم (Promo Code) *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newCodeStr}
-                    onChange={(e) => setNewCodeStr(e.target.value.toUpperCase())}
-                    placeholder="مثال: SALMA20"
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-mono font-bold uppercase focus:border-amber-400 focus:outline-none"
-                  />
+            {/* Modal Form Scrollable Area */}
+            <form onSubmit={handleSavePromoCode} className="space-y-5 text-right text-xs overflow-y-auto pr-1">
+              
+              {/* SECTION 1: Marketer & Code Basic Info */}
+              <div className="bg-[#07111e] p-4 rounded-2xl border border-amber-500/20 space-y-3">
+                <div className="text-xs font-black text-amber-300 pb-1 border-b border-amber-500/15">
+                  1. البيانات الأساسية للتاجر / السيلز
                 </div>
 
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">اسم المسوق / الشخص *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newCodeMarketer}
-                    onChange={(e) => setNewCodeMarketer(e.target.value)}
-                    placeholder="مثال: سلمى محمود"
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  />
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">كود الخصم (Promo Code) *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newCodeStr}
+                      onChange={(e) => setNewCodeStr(e.target.value.toUpperCase())}
+                      placeholder="مثال: AHMED10"
+                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-mono font-bold uppercase focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">اسم التاجر / السيلز *</label>
+                    <input
+                      type="text"
+                      required
+                      value={newCodeMarketer}
+                      onChange={(e) => setNewCodeMarketer(e.target.value)}
+                      placeholder="مثال: أحمد عبد الله"
+                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">رقم هاتف التاجر (كداتا واتساب) *</label>
+                    <input
+                      type="tel"
+                      required
+                      value={newCodePhone}
+                      onChange={(e) => setNewCodePhone(e.target.value)}
+                      placeholder="010xxxxxxxx"
+                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-left focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">الحد الأقصى لعدد مرات استخدام الكود *</label>
+                    <input
+                      type="number"
+                      required
+                      min={1}
+                      value={newCodeMaxUses}
+                      onChange={(e) => setNewCodeMaxUses(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">تاريخ انتهاء صلاحية الكود *</label>
+                    <input
+                      type="date"
+                      required
+                      value={newCodeExpiry}
+                      onChange={(e) => setNewCodeExpiry(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </div>
 
-              <div>
-                <label className="block text-slate-200 font-bold mb-1">رقم هاتف المسوق (لإرسال العمولات على واتساب)</label>
-                <input
-                  type="tel"
-                  required
-                  value={newCodePhone}
-                  onChange={(e) => setNewCodePhone(e.target.value)}
-                  placeholder="010xxxxxxxx"
-                  className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-left focus:border-amber-400 focus:outline-none"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">نوع الخصم للعميل</label>
-                  <select
-                    value={newCodeType}
-                    onChange={(e) => setNewCodeType(e.target.value as 'percentage' | 'fixed')}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  >
-                    <option value="percentage">نسبة مئوية (%)</option>
-                    <option value="fixed">مبلغ ثابت (ج.م)</option>
-                  </select>
+              {/* SECTION 2: PRODUCT MATRIX (Per-Product Discount & Commission) */}
+              <div className="bg-[#07111e] p-4 rounded-2xl border border-amber-500/25 space-y-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-500/20">
+                  <div>
+                    <div className="text-xs sm:text-sm font-black text-amber-300 flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-amber-400" />
+                      <span>2. جدول المنتجات والنسب (خصم العميل وعمولة السيلز لكل منتج)</span>
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      يمكنك تحديد الخصم والعمولة لكل منتج على حدة أو استخدام التطبيق السريع لجميع المنتجات
+                    </div>
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">قيمة الخصم *</label>
-                  <input
-                    type="number"
-                    required
-                    value={newCodeValue}
-                    onChange={(e) => setNewCodeValue(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-emerald-300 font-bold focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
+                {/* Quick-Fill Toolbar */}
+                <div className="p-3 rounded-xl bg-[#0a182b] border border-amber-500/30 space-y-2">
+                  <div className="text-[11px] font-bold text-amber-300">
+                    ⚡ تطبيق سريع لنسبة موحدة على كافة المنتجات:
+                  </div>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
+                    {/* Customer Discount Input */}
+                    <div className="sm:col-span-2 flex gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="خصم العميل"
+                        value={quickCustomerDiscountValue}
+                        onChange={(e) => setQuickCustomerDiscountValue(Number(e.target.value))}
+                        className="w-1/2 px-2.5 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-emerald-300 font-bold text-center focus:outline-none"
+                      />
+                      <select
+                        value={quickCustomerDiscountType}
+                        onChange={(e) => setQuickCustomerDiscountType(e.target.value as 'percentage' | 'fixed')}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-white font-bold text-center focus:outline-none"
+                      >
+                        <option value="percentage">نسبة مئوية (%)</option>
+                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                      </select>
+                    </div>
 
-              {/* Promo Code Scope (All Products vs Specific Product) */}
-              <div className="p-3.5 rounded-2xl bg-[#050b14] border border-amber-500/30 space-y-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1.5">
-                    نطاق تطبيق الخصم:
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
+                    {/* Marketer Commission Input */}
+                    <div className="sm:col-span-2 flex gap-1">
+                      <input
+                        type="number"
+                        min={0}
+                        placeholder="عمولة التاجر"
+                        value={quickMarketerCommissionValue}
+                        onChange={(e) => setQuickMarketerCommissionValue(Number(e.target.value))}
+                        className="w-1/2 px-2.5 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-amber-300 font-bold text-center focus:outline-none"
+                      />
+                      <select
+                        value={quickMarketerCommissionType}
+                        onChange={(e) => setQuickMarketerCommissionType(e.target.value as 'percentage' | 'fixed')}
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-white font-bold text-center focus:outline-none"
+                      >
+                        <option value="percentage">نسبة مئوية (%)</option>
+                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                      </select>
+                    </div>
+
+                    {/* Apply Button */}
                     <button
                       type="button"
-                      onClick={() => setNewCodeTargetType('all')}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                        newCodeTargetType === 'all'
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-sm'
-                          : 'bg-[#091526] border-slate-700 text-slate-400 hover:text-white'
-                      }`}
+                      onClick={handleApplyQuickRulesToAll}
+                      className="sm:col-span-1 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer shadow transition-all text-center"
                     >
-                      <span>✨ كل المنتجات (عام)</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNewCodeTargetType('specific_product');
-                        if (!newCodeTargetProdId && products.length > 0) {
-                          setNewCodeTargetProdId(products[0].id);
-                        }
-                      }}
-                      className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5 ${
-                        newCodeTargetType === 'specific_product'
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-300 shadow-sm'
-                          : 'bg-[#091526] border-slate-700 text-slate-400 hover:text-white'
-                      }`}
-                    >
-                      <span>🎯 منتج محدد فقط</span>
+                      تطبيق على الكل
                     </button>
                   </div>
                 </div>
 
-                {newCodeTargetType === 'specific_product' && (
-                  <div className="pt-2 border-t border-amber-500/20 space-y-1.5">
-                    <label className="block text-amber-300 font-bold mb-1">
-                      اختر المنتج المستهدف بالخصم: *
-                    </label>
-                    <select
-                      value={newCodeTargetProdId}
-                      onChange={(e) => setNewCodeTargetProdId(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#091526] border border-amber-500/40 text-white font-bold focus:border-amber-400 focus:outline-none"
-                    >
-                      {products.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} — {p.price} ج.م ({p.category})
-                        </option>
-                      ))}
-                    </select>
-                    <p className="text-[11px] text-slate-400">
-                      سيتم تطبيق الخصم وقبوله فقط إذا احتوت سلة مشتريات العميل على هذا المنتج المحدد.
-                    </p>
-                  </div>
-                )}
+                {/* Product Rules List */}
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
+                  {(newCodeProductRules.length > 0
+                    ? newCodeProductRules
+                    : products.map((p) => ({
+                        productId: p.id,
+                        productName: p.name,
+                        productPrice: p.price,
+                        discountType: 'percentage' as const,
+                        discountValue: 10,
+                        commissionType: 'percentage' as const,
+                        commissionValue: 15,
+                        isEnabled: true,
+                      }))
+                  ).map((rule) => {
+                    const matchedProduct = products.find((p) => p.id === rule.productId);
+                    const prodPrice = matchedProduct?.price || rule.productPrice;
+
+                    const customerDiscountAmount =
+                      rule.discountType === 'percentage'
+                        ? Math.round((prodPrice * (rule.discountValue || 0)) / 100)
+                        : rule.discountValue || 0;
+                    const finalCustomerPrice = Math.max(0, prodPrice - customerDiscountAmount);
+
+                    const marketerCommissionAmount =
+                      rule.commissionType === 'percentage'
+                        ? Math.round((prodPrice * (rule.commissionValue || 0)) / 100)
+                        : rule.commissionValue || 0;
+
+                    return (
+                      <div
+                        key={rule.productId}
+                        className={`p-3 rounded-xl border transition-all ${
+                          rule.isEnabled
+                            ? 'bg-[#091526] border-amber-500/30'
+                            : 'bg-[#050a12] border-slate-800 opacity-60'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                          
+                          {/* Product Info & Checkbox */}
+                          <div className="flex items-center gap-3 sm:w-2/5">
+                            <input
+                              type="checkbox"
+                              checked={rule.isEnabled}
+                              onChange={(e) =>
+                                handleUpdateProductRule(rule.productId, {
+                                  isEnabled: e.target.checked,
+                                })
+                              }
+                              className="w-4 h-4 rounded text-amber-500 focus:ring-0 cursor-pointer"
+                              title="تضمين هذا المنتج في العرض"
+                            />
+
+                            {matchedProduct?.image && (
+                              <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-amber-500/20 shrink-0">
+                                <Image
+                                  src={matchedProduct.image}
+                                  alt={rule.productName}
+                                  fill
+                                  sizes="40px"
+                                  className="object-cover"
+                                />
+                              </div>
+                            )}
+
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate text-xs">{rule.productName}</div>
+                              <div className="text-[11px] text-slate-400 font-mono">
+                                السعر: <span className="text-amber-300 font-bold">{prodPrice} ج.م</span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Customer Discount & Marketer Commission Controls */}
+                          {rule.isEnabled ? (
+                            <div className="grid grid-cols-2 gap-2 sm:w-3/5">
+                              {/* Customer Discount */}
+                              <div className="p-2 rounded-lg bg-[#050b14] border border-emerald-500/25 space-y-1">
+                                <div className="flex justify-between items-center text-[10px]">
+                                  <span className="text-emerald-300 font-bold">خصم العميل:</span>
+                                  <span className="text-slate-400 font-mono">سعر: {finalCustomerPrice} ج.م</span>
+                                </div>
+                                <div className="flex gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={rule.discountValue}
+                                    onChange={(e) =>
+                                      handleUpdateProductRule(rule.productId, {
+                                        discountValue: Number(e.target.value),
+                                      })
+                                    }
+                                    className="w-1/2 px-2 py-1 rounded bg-[#091526] border border-emerald-500/30 text-emerald-300 font-bold text-center text-xs focus:outline-none"
+                                  />
+                                  <select
+                                    value={rule.discountType}
+                                    onChange={(e) =>
+                                      handleUpdateProductRule(rule.productId, {
+                                        discountType: e.target.value as 'percentage' | 'fixed',
+                                      })
+                                    }
+                                    className="w-1/2 px-1 py-1 rounded bg-[#091526] border border-emerald-500/30 text-slate-200 text-xs text-center focus:outline-none"
+                                  >
+                                    <option value="percentage">%</option>
+                                    <option value="fixed">ج.م</option>
+                                  </select>
+                                </div>
+                              </div>
+
+                              {/* Marketer Commission */}
+                              <div className="p-2 rounded-lg bg-[#050b14] border border-amber-500/25 space-y-1">
+                                <div className="flex justify-between items-center text-[10px]">
+                                  <span className="text-amber-300 font-bold">عمولة السيلز:</span>
+                                  <span className="text-slate-400 font-mono">ربح: {marketerCommissionAmount} ج.م</span>
+                                </div>
+                                <div className="flex gap-1">
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    value={rule.commissionValue}
+                                    onChange={(e) =>
+                                      handleUpdateProductRule(rule.productId, {
+                                        commissionValue: Number(e.target.value),
+                                      })
+                                    }
+                                    className="w-1/2 px-2 py-1 rounded bg-[#091526] border border-amber-500/30 text-amber-300 font-bold text-center text-xs focus:outline-none"
+                                  />
+                                  <select
+                                    value={rule.commissionType}
+                                    onChange={(e) =>
+                                      handleUpdateProductRule(rule.productId, {
+                                        commissionType: e.target.value as 'percentage' | 'fixed',
+                                      })
+                                    }
+                                    className="w-1/2 px-1 py-1 rounded bg-[#091526] border border-amber-500/30 text-slate-200 text-xs text-center focus:outline-none"
+                                  >
+                                    <option value="percentage">%</option>
+                                    <option value="fixed">ج.م</option>
+                                  </select>
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="sm:w-3/5 text-center text-slate-500 text-xs italic py-2">
+                              هذا المنتج مستبعد من كود التاجر (لن يتم احتساب خصم أو عمولة عليه)
+                            </div>
+                          )}
+
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">نوع عمولة المسوق</label>
-                  <select
-                    value={newCodeCommType}
-                    onChange={(e) => setNewCodeCommType(e.target.value as 'percentage' | 'fixed')}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  >
-                    <option value="fixed">مبلغ ثابت لكل أوردر (ج.م)</option>
-                    <option value="percentage">نسبة مئوية من الأوردر (%)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">عمولة المسوق *</label>
-                  <input
-                    type="number"
-                    required
-                    value={newCodeCommValue}
-                    onChange={(e) => setNewCodeCommValue(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">حد أقصى لعدد الاستخدامات *</label>
-                  <input
-                    type="number"
-                    required
-                    value={newCodeMaxUses}
-                    onChange={(e) => setNewCodeMaxUses(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">تاريخ انتهاء الصلاحية *</label>
-                  <input
-                    type="date"
-                    required
-                    value={newCodeExpiry}
-                    onChange={(e) => setNewCodeExpiry(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex gap-2 pt-2">
+              {/* Form Action Buttons */}
+              <div className="flex gap-2 pt-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsAddPromoOpen(false)}
-                  className="w-1/3 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-bold cursor-pointer"
+                  className="w-1/3 py-3 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-bold cursor-pointer transition-all"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black shadow-md hover:brightness-110 cursor-pointer"
+                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-sm shadow-md hover:brightness-110 cursor-pointer transition-all flex items-center justify-center gap-2"
                 >
-                  حفظ البرومو كود
+                  <Check className="w-4 h-4 text-slate-950" />
+                  <span>حفظ بروفايل التاجر وجدول المنتجات</span>
                 </button>
               </div>
+
             </form>
           </div>
         </div>

@@ -28,6 +28,7 @@ export interface CartItem {
 interface ValidationResult {
   valid: boolean;
   discountAmount: number;
+  commissionAmount?: number;
   promoCode?: PromoCode;
   message?: string;
 }
@@ -456,7 +457,57 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     const cartItems = items || cart;
 
-    // Specific Product Discount Logic
+    // 1. Per-Product Matrix Logic (جدول المنتجات والنسب الخاص بالسيلز/التاجر)
+    if (found.productRules && found.productRules.length > 0) {
+      let totalDiscount = 0;
+      let totalCommission = 0;
+      let appliedItemCount = 0;
+
+      for (const item of cartItems) {
+        const rule = found.productRules.find((r) => r.productId === item.product.id);
+        if (rule && rule.isEnabled) {
+          appliedItemCount++;
+          const itemTotal = item.product.price * item.quantity;
+
+          // Customer discount on this product
+          let itemDiscount = 0;
+          if (rule.discountType === 'percentage') {
+            itemDiscount = Math.round((itemTotal * (rule.discountValue || 0)) / 100);
+          } else {
+            itemDiscount = Math.min((rule.discountValue || 0) * item.quantity, itemTotal);
+          }
+          totalDiscount += itemDiscount;
+
+          // Sales / Marketer commission on this product
+          let itemCommission = 0;
+          if (rule.commissionType === 'percentage') {
+            itemCommission = Math.round((itemTotal * (rule.commissionValue || 0)) / 100);
+          } else {
+            itemCommission = (rule.commissionValue || 0) * item.quantity;
+          }
+          totalCommission += itemCommission;
+        }
+      }
+
+      if (appliedItemCount === 0) {
+        return {
+          valid: false,
+          discountAmount: 0,
+          commissionAmount: 0,
+          message: 'هذا الكود غير مخصص للمنتجات الموجودة في سلتك حالياً',
+        };
+      }
+
+      return {
+        valid: true,
+        discountAmount: totalDiscount,
+        commissionAmount: totalCommission,
+        promoCode: found,
+        message: `تم تطبيق خصم بقيمة ${totalDiscount} ج.م (كود السيلز: ${found.marketerName})`,
+      };
+    }
+
+    // 2. Specific Product Discount Logic
     if (found.targetType === 'specific_product' && found.targetProductId) {
       const targetItem = cartItems.find((item) => item.product.id === found.targetProductId);
 
@@ -464,6 +515,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         return {
           valid: false,
           discountAmount: 0,
+          commissionAmount: 0,
           message: `هذا الكود خاص بمنتج "${found.targetProductName || 'محدد'}" وهو غير موجود في سلتك`,
         };
       }
@@ -477,15 +529,23 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         discountAmount = Math.min(found.discountValue, itemTotal);
       }
 
+      let commissionAmount = 0;
+      if (found.commissionType === 'percentage') {
+        commissionAmount = Math.round((itemTotal * found.commissionValue) / 100);
+      } else {
+        commissionAmount = found.commissionValue;
+      }
+
       return {
         valid: true,
         discountAmount,
+        commissionAmount,
         promoCode: found,
         message: `تم تطبيق خصم ${discountAmount} ج.م على منتج (${found.targetProductName || targetItem.product.name})`,
       };
     }
 
-    // All Products Discount Logic
+    // 3. All Products Discount Logic
     let discountAmount = 0;
     if (found.discountType === 'percentage') {
       discountAmount = Math.round((subtotal * found.discountValue) / 100);
@@ -493,9 +553,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       discountAmount = Math.min(found.discountValue, subtotal);
     }
 
+    let commissionAmount = 0;
+    if (found.commissionType === 'percentage') {
+      commissionAmount = Math.round((subtotal * found.commissionValue) / 100);
+    } else {
+      commissionAmount = found.commissionValue;
+    }
+
     return {
       valid: true,
       discountAmount,
+      commissionAmount,
       promoCode: found,
       message: `تم تطبيق خصم بقيمة ${discountAmount} ج.م (كود المسوق: ${found.marketerName})`,
     };
@@ -526,7 +594,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         validPromoCode = val.promoCode;
         marketerName = val.promoCode.marketerName;
         
-        if (val.promoCode.commissionType === 'percentage') {
+        if (typeof val.commissionAmount === 'number') {
+          marketerCommission = val.commissionAmount;
+        } else if (val.promoCode.commissionType === 'percentage') {
           marketerCommission = Math.round((subtotal * val.promoCode.commissionValue) / 100);
         } else {
           marketerCommission = val.promoCode.commissionValue;

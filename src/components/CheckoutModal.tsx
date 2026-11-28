@@ -194,20 +194,15 @@ export default function CheckoutModal() {
               </div>
             </div>
 
-            {/* Direct WhatsApp CTA Button */}
+            {/* Order Confirmation Notice & Return to Store */}
             <div className="space-y-3 pt-2">
-              <a
-                href={generateWhatsAppLink(completedOrder)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full py-4 px-6 rounded-2xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-black text-sm md:text-base shadow-md flex items-center justify-center gap-2 transition-all cursor-pointer border border-[#0D2B55]"
-              >
-                <span>تأكيد الأوردر فوراً عبر واتساب خدمة العملاء 💬</span>
-              </a>
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs text-center font-bold">
+                ✓ تم حفظ طلبك وسيتواصل معك مندوبنا هاتفياً لتأكيد الشحن والتوصيل.
+              </div>
 
               <button
                 onClick={handleClose}
-                className="w-full py-3 rounded-xl bg-white border border-[#0D2B55]/20 text-[#0D2B55] hover:bg-[#E6F0FF] text-xs font-bold transition-all cursor-pointer"
+                className="w-full py-3.5 rounded-2xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] text-sm font-black transition-all cursor-pointer shadow-md"
               >
                 العودة للتسوق في المتجر
               </button>
