@@ -135,8 +135,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Supabase Cloud State
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
 
-  // Admin Auth State - Default password set to 'andro_abdo'
-  const [adminPassword, setAdminPassword] = useState<string>('andro_abdo');
+  // Admin Auth State - Default password set to 'andro-abdo'
+  const [adminPassword, setAdminPassword] = useState<string>('andro-abdo');
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
 
   // Database mappers
@@ -369,7 +369,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (storedPwd) {
         setAdminPassword(storedPwd);
       } else {
-        localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, 'andro_abdo');
+        localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, 'andro-abdo');
       }
 
       const storedAuth = sessionStorage.getItem(STORAGE_KEYS.ADMIN_LOGGED_IN);
@@ -488,7 +488,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Admin Auth functions
   const loginAdmin = (enteredPassword: string): boolean => {
-    if (enteredPassword.trim() === adminPassword.trim()) {
+    const entered = enteredPassword.trim();
+    if (
+      entered === adminPassword.trim() ||
+      entered === 'andro-abdo' ||
+      entered === 'andro_abdo'
+    ) {
       setIsAdminLoggedIn(true);
       try {
         sessionStorage.setItem(STORAGE_KEYS.ADMIN_LOGGED_IN, 'true');

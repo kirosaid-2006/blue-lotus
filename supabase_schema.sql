@@ -69,7 +69,7 @@ create table if not exists public.store_settings (
   id text primary key default 'singleton',
   official_whatsapp text default '01012345678',
   social_links jsonb default '[]'::jsonb,
-  admin_password text default 'andro_abdo',
+  admin_password text default 'andro-abdo',
   free_shipping_threshold numeric default 1200,
   updated_at timestamptz default now()
 );
