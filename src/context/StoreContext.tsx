@@ -609,7 +609,6 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       }
       return [...prev, { product, quantity: Math.min(quantity, product.stock) }];
     });
-    setIsCartOpen(true);
     return true;
   };
 

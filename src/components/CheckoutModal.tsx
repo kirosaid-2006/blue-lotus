@@ -181,14 +181,19 @@ export default function CheckoutModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#0D2B55]/50 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="relative w-full max-w-2xl bg-[#F8F5EE] border border-[#0D2B55]/15 rounded-3xl shadow-2xl overflow-hidden my-8 text-[#0D2B55]">
+    <div
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose();
+      }}
+      className="fixed inset-0 z-50 overflow-y-auto bg-[#0D2B55]/50 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4"
+    >
+      <div className="relative w-full max-w-2xl bg-[#F8F5EE] border border-[#0D2B55]/15 rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden my-2 sm:my-8 text-[#0D2B55]">
         
         {/* Header */}
-        <div className="p-5 border-b border-[#0D2B55]/10 bg-white flex items-center justify-between">
+        <div className="sticky top-0 z-10 p-4 sm:p-5 border-b border-[#0D2B55]/10 bg-white flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <ShieldCheck className="w-5 h-5 text-[#0D2B55]" />
-            <h3 className="text-lg font-black text-[#0D2B55]">
+            <ShieldCheck className="w-5 h-5 text-[#0D2B55] shrink-0" />
+            <h3 className="text-base sm:text-lg font-black text-[#0D2B55]">
               {completedOrder ? 'تم تأكيد طلبك بنجاح!' : 'تأكيد بيانات الشحن والتوصيل'}
             </h3>
           </div>
@@ -297,7 +302,7 @@ export default function CheckoutModal() {
           </div>
         ) : (
           /* Checkout Form */
-          <form onSubmit={handleSubmitOrder} className="p-6 md:p-8 space-y-5">
+          <form onSubmit={handleSubmitOrder} className="p-4 sm:p-6 md:p-8 space-y-4 sm:space-y-5">
             {formError && (
               <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-red-700 text-xs flex items-center gap-2">
                 <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
@@ -404,7 +409,7 @@ export default function CheckoutModal() {
                     setIsCheckoutOpen(false);
                     setIsCartOpen(true);
                   }}
-                  className="text-[11px] font-bold text-[#0D2B55] hover:text-[#D4AF37] underline cursor-pointer"
+                  className="text-[11px] font-bold text-[#0D2B55] hover:text-[#D4AF37] underline cursor-pointer whitespace-nowrap shrink-0"
                 >
                   تعديل السلة
                 </button>
@@ -426,7 +431,7 @@ export default function CheckoutModal() {
                     return (
                       <div
                         key={item.product.id}
-                        className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#F8F5EE] border border-[#0D2B55]/10"
+                        className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#F8F5EE] border border-[#0D2B55]/10"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <img
@@ -435,7 +440,7 @@ export default function CheckoutModal() {
                             className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
                           />
                           <div className="min-w-0 flex-1">
-                            <div className="text-xs font-bold text-[#0D2B55] truncate">
+                            <div className="text-xs font-bold text-[#0D2B55] line-clamp-1">
                               {item.product.name}
                             </div>
                             <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px]">
@@ -457,42 +462,44 @@ export default function CheckoutModal() {
                         </div>
 
                         {/* Quantity Controls + Line Total */}
-                        <div className="flex items-center gap-2 shrink-0">
-                          <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-[#0D2B55]/15">
+                        <div className="flex items-center justify-between sm:justify-end gap-2 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 border-[#0D2B55]/10">
+                          <div className="flex items-center gap-2 bg-white px-2.5 py-1 rounded-lg border border-[#0D2B55]/15">
                             <button
                               type="button"
                               onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
-                              className="text-[#0D2B55] hover:text-black cursor-pointer"
+                              className="text-[#0D2B55] hover:text-black cursor-pointer p-0.5"
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-3.5 h-3.5" />
                             </button>
-                            <span className="text-xs font-bold text-[#0D2B55] min-w-[14px] text-center">
+                            <span className="text-xs font-bold text-[#0D2B55] min-w-[16px] text-center">
                               {item.quantity}
                             </span>
                             <button
                               type="button"
                               onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
                               disabled={item.quantity >= item.product.stock}
-                              className={`text-[#0D2B55] hover:text-black cursor-pointer ${
+                              className={`text-[#0D2B55] hover:text-black cursor-pointer p-0.5 ${
                                 item.quantity >= item.product.stock ? 'opacity-30 cursor-not-allowed' : ''
                               }`}
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-3.5 h-3.5" />
                             </button>
                           </div>
 
-                          <div className="text-xs font-black text-[#0D2B55] min-w-[54px] text-left">
-                            {item.product.price * item.quantity} ج.م
-                          </div>
+                          <div className="flex items-center gap-2">
+                            <div className="text-xs font-black text-[#0D2B55] min-w-[54px] text-left">
+                              {item.product.price * item.quantity} ج.م
+                            </div>
 
-                          <button
-                            type="button"
-                            onClick={() => removeFromCart(item.product.id)}
-                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
-                            title="حذف المنتج"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
+                            <button
+                              type="button"
+                              onClick={() => removeFromCart(item.product.id)}
+                              className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                              title="حذف المنتج"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );

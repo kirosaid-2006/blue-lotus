@@ -5,9 +5,12 @@ import { useStore } from '../context/StoreContext';
 import { MessageCircle } from 'lucide-react';
 
 export default function FloatingWhatsApp() {
-  const { storeSettings, currentView } = useStore();
+  const { storeSettings, currentView, cart, isCartOpen, isCheckoutOpen } = useStore();
 
   if (currentView === 'admin') return null;
+
+  const hasFloatingCartBar =
+    currentView === 'store' && cart.length > 0 && !isCartOpen && !isCheckoutOpen;
 
   let clean = (storeSettings.officialWhatsApp || '01000000000').replace(/\D/g, '');
   if (clean.startsWith('0')) {
@@ -23,7 +26,9 @@ export default function FloatingWhatsApp() {
       href={url}
       target="_blank"
       rel="noopener noreferrer"
-      className="fixed bottom-6 left-6 z-40 flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white px-3.5 py-3 rounded-full shadow-[0_5px_25px_rgba(16,185,129,0.4)] hover:shadow-[0_8px_30px_rgba(16,185,129,0.6)] hover:scale-105 active:scale-95 transition-all group"
+      className={`fixed left-3 sm:left-6 z-40 flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-green-600 hover:from-emerald-400 hover:to-green-500 text-white px-3 sm:px-3.5 py-2.5 sm:py-3 rounded-full shadow-[0_5px_25px_rgba(16,185,129,0.4)] hover:shadow-[0_8px_30px_rgba(16,185,129,0.6)] hover:scale-105 active:scale-95 transition-all group ${
+        hasFloatingCartBar ? 'bottom-24 sm:bottom-6' : 'bottom-4 sm:bottom-6'
+      }`}
       title="تواصل معنا عبر واتساب"
       aria-label="تواصل معنا عبر واتساب"
     >

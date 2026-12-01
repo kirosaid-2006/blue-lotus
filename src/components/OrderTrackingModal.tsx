@@ -53,8 +53,8 @@ export default function OrderTrackingModal() {
   };
 
   return (
-    <div className="max-w-3xl mx-auto px-4 py-12 text-right">
-      <div className="p-6 md:p-8 rounded-3xl bg-white border border-[#0D2B55]/15 shadow-xl space-y-6 text-[#0D2B55]">
+    <div className="max-w-3xl mx-auto px-3 sm:px-4 py-6 sm:py-12 text-right">
+      <div className="p-4 sm:p-6 md:p-8 rounded-2xl sm:rounded-3xl bg-white border border-[#0D2B55]/15 shadow-xl space-y-5 sm:space-y-6 text-[#0D2B55]">
         
         <div className="text-center space-y-2">
           <span className="px-3 py-1 rounded-full bg-[#E6F0FF] border border-[#0D2B55]/15 text-[#0D2B55] text-xs font-bold">
@@ -67,7 +67,7 @@ export default function OrderTrackingModal() {
         </div>
 
         {/* Search Input */}
-        <form onSubmit={handleSearch} className="flex gap-2 max-w-md mx-auto">
+        <form onSubmit={handleSearch} className="flex flex-col sm:flex-row gap-2 max-w-md mx-auto">
           <input
             type="text"
             required
@@ -78,7 +78,7 @@ export default function OrderTrackingModal() {
           />
           <button
             type="submit"
-            className="px-6 py-3 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-black text-sm transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
+            className="px-6 py-3 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-black text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-md"
           >
             <Search className="w-4 h-4" />
             <span>بحث</span>

@@ -46,8 +46,8 @@ export default function CartDrawer() {
         className="absolute inset-0 bg-[#0D2B55]/40 backdrop-blur-sm transition-opacity"
       />
 
-      <div className="absolute inset-y-0 left-0 max-w-full flex pl-0 md:pl-10">
-        <div className="w-screen max-w-md bg-[#F8F5EE] border-r border-[#0D2B55]/15 text-[#0D2B55] flex flex-col shadow-2xl">
+      <div className="absolute inset-y-0 left-0 max-w-full flex pl-0 md:pl-10 w-full sm:w-auto">
+        <div className="w-full max-w-md bg-[#F8F5EE] border-r border-[#0D2B55]/15 text-[#0D2B55] flex flex-col shadow-2xl">
           
           {/* Header */}
           <div className="p-5 border-b border-[#0D2B55]/10 bg-white flex items-center justify-between">

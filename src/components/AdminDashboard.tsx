@@ -1953,8 +1953,8 @@ export default function AdminDashboard() {
 
       {/* MODAL: ADD / EDIT PRODUCT */}
       {isAddProductOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-          <div className="relative w-full max-w-lg bg-[#0c1a2e] border border-amber-500/40 rounded-3xl p-6 shadow-2xl my-8">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="relative w-full max-w-lg bg-[#0c1a2e] border border-amber-500/40 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl my-2 sm:my-8">
             <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4">
               <h3 className="text-lg font-black text-white">
                 {editingProduct ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد'}
@@ -2177,8 +2177,8 @@ export default function AdminDashboard() {
 
       {/* MODAL: ADD / EDIT PROMO CODE & MARKETER PROFILE MATRIX */}
       {isAddPromoOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-          <div className="relative w-full max-w-3xl bg-[#0c1a2e] border border-amber-500/40 rounded-3xl p-5 sm:p-7 shadow-2xl my-6 max-h-[92vh] flex flex-col">
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
+          <div className="relative w-full max-w-3xl bg-[#0c1a2e] border border-amber-500/40 rounded-2xl sm:rounded-3xl p-4 sm:p-7 shadow-2xl my-2 sm:my-6 max-h-[94vh] flex flex-col">
             
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4 shrink-0">
