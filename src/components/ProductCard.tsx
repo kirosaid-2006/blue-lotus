@@ -11,9 +11,11 @@ export default function ProductCard({ product }: { product: Product }) {
 
   const isOutOfStock = product.stock <= 0;
   const isLowStock = product.stock > 0 && product.stock <= 5;
-  const discountPercent = product.originalPrice
-    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-    : 0;
+  const hasDiscount = Boolean(product.originalPrice && product.originalPrice > product.price);
+  const discountPercent =
+    hasDiscount && product.originalPrice
+      ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+      : 0;
 
   const handleAddToCart = () => {
     if (isOutOfStock) return;
@@ -113,7 +115,7 @@ export default function ProductCard({ product }: { product: Product }) {
                 {product.price}
               </span>
               <span className="text-xs font-bold text-slate-500">ج.م</span>
-              {product.originalPrice && (
+              {hasDiscount && product.originalPrice && (
                 <span className="text-xs text-slate-400 line-through">
                   {product.originalPrice} ج.م
                 </span>

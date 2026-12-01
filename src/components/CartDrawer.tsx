@@ -20,6 +20,16 @@ export default function CartDrawer() {
   if (!isCartOpen) return null;
 
   const subtotal = getCartSubtotal();
+  const originalSubtotal = cart.reduce(
+    (sum, item) =>
+      sum +
+      (item.product.originalPrice && item.product.originalPrice > item.product.price
+        ? item.product.originalPrice
+        : item.product.price) *
+        item.quantity,
+    0
+  );
+  const storeDiscountTotal = Math.max(0, originalSubtotal - subtotal);
   const progressPercent = Math.min(100, Math.round((subtotal / freeShippingThreshold) * 100));
   const diffToFree = Math.max(0, freeShippingThreshold - subtotal);
 
@@ -96,7 +106,20 @@ export default function CartDrawer() {
                 </button>
               </div>
             ) : (
-              cart.map((item) => (
+              cart.map((item) => {
+                const hasProductDiscount = Boolean(
+                  item.product.originalPrice && item.product.originalPrice > item.product.price
+                );
+                const discountPercent =
+                  hasProductDiscount && item.product.originalPrice
+                    ? Math.round(
+                        ((item.product.originalPrice - item.product.price) /
+                          item.product.originalPrice) *
+                          100
+                      )
+                    : 0;
+
+                return (
                 <div
                   key={item.product.id}
                   className="flex gap-3 p-3 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm relative group"
@@ -116,9 +139,26 @@ export default function CartDrawer() {
                       <h4 className="text-sm font-bold text-[#0D2B55] line-clamp-1">
                         {item.product.name}
                       </h4>
-                      <p className="text-xs text-[#0D2B55] font-black mt-0.5">
-                        {item.product.price} ج.م
-                      </p>
+                      <div className="flex items-center gap-2 mt-0.5 flex-wrap">
+                        <span className="text-xs text-[#0D2B55] font-black">
+                          {item.product.price * item.quantity} ج.م
+                        </span>
+                        {item.quantity > 1 && (
+                          <span className="text-[10px] text-slate-400">
+                            ({item.product.price} ج.م / للقطعة)
+                          </span>
+                        )}
+                        {hasProductDiscount && item.product.originalPrice && (
+                          <>
+                            <span className="text-[11px] text-slate-400 line-through">
+                              {item.product.originalPrice * item.quantity} ج.م
+                            </span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700">
+                              خصم {discountPercent}%
+                            </span>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {/* Quantity Controls */}
@@ -154,13 +194,20 @@ export default function CartDrawer() {
                     </div>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
           </div>
 
           {/* Footer */}
           {cart.length > 0 && (
             <div className="p-5 border-t border-[#0D2B55]/10 bg-white space-y-4">
+              {storeDiscountTotal > 0 && (
+                <div className="flex items-center justify-between text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-lg font-bold">
+                  <span>خصم المتجر المباشر على المنتجات:</span>
+                  <span>وفرت {storeDiscountTotal} ج.م</span>
+                </div>
+              )}
               <div className="flex items-center justify-between text-sm">
                 <span className="text-slate-500 font-bold">المجموع الفرعي:</span>
                 <span className="text-xl font-black text-[#0D2B55]">

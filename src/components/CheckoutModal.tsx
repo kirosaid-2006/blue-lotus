@@ -1,22 +1,37 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { useStore } from '../context/StoreContext';
-import { X, CheckCircle2, Tag, Truck, ShieldCheck, Phone, MapPin, Sparkles, AlertCircle } from 'lucide-react';
+import {
+  X,
+  CheckCircle2,
+  Tag,
+  ShieldCheck,
+  Phone,
+  Sparkles,
+  AlertCircle,
+  ShoppingBag,
+  Plus,
+  Minus,
+  Trash2,
+} from 'lucide-react';
 import { Order } from '../types';
 
 export default function CheckoutModal() {
   const {
     cart,
+    promoCodes,
     isCheckoutOpen,
     setIsCheckoutOpen,
+    setIsCartOpen,
+    updateCartQuantity,
+    removeFromCart,
     governorates,
     freeShippingThreshold,
     getCartSubtotal,
     validatePromoCode,
     createOrder,
-    generateWhatsAppLink,
   } = useStore();
 
   const [customerName, setCustomerName] = useState('');
@@ -36,14 +51,47 @@ export default function CheckoutModal() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const subtotal = getCartSubtotal();
+
+  // Keep promo discount synced if cart quantities or promo rules change
+  useEffect(() => {
+    if (!appliedPromo) return;
+    if (cart.length === 0) {
+      setAppliedPromo('');
+      setPromoDiscount(0);
+      setPromoMessage(null);
+      return;
+    }
+    const res = validatePromoCode(appliedPromo, subtotal, cart);
+    if (res.valid && res.promoCode) {
+      setPromoDiscount(res.discountAmount);
+      setPromoMessage({ text: res.message || 'تم تطبيق كود الخصم بنجاح!', isError: false });
+    } else {
+      setAppliedPromo('');
+      setPromoDiscount(0);
+      setPromoMessage({ text: res.message || 'كود غير صالح', isError: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cart, subtotal, promoCodes]);
+
   if (!isCheckoutOpen) return null;
 
-  const subtotal = getCartSubtotal();
+  const originalSubtotal = cart.reduce(
+    (sum, item) =>
+      sum +
+      (item.product.originalPrice && item.product.originalPrice > item.product.price
+        ? item.product.originalPrice
+        : item.product.price) *
+        item.quantity,
+    0
+  );
+  const storeDiscountTotal = Math.max(0, originalSubtotal - subtotal);
   const govObj = governorates.find((g) => g.nameAr === selectedGovernorate);
   const standardShippingCost = govObj ? govObj.cost : 50;
   const isFreeShipping = subtotal >= freeShippingThreshold;
   const shippingCost = isFreeShipping ? 0 : standardShippingCost;
   const total = Math.max(0, subtotal - promoDiscount) + shippingCost;
+  const totalPieces = cart.reduce((s, i) => s + i.quantity, 0);
 
   // Validate Promo Code
   const handleApplyPromo = () => {
@@ -173,7 +221,40 @@ export default function CheckoutModal() {
             </div>
 
             {/* Order Summary Box */}
-            <div className="rounded-2xl bg-white border border-[#0D2B55]/15 p-4 text-right space-y-2 text-xs shadow-sm">
+            <div className="rounded-2xl bg-white border border-[#0D2B55]/15 p-4 text-right space-y-3 text-xs shadow-sm">
+              {/* Ordered Items List */}
+              <div className="space-y-2 pb-2 border-b border-slate-100">
+                <div className="font-black text-[#0D2B55] flex items-center gap-1.5">
+                  <ShoppingBag className="w-4 h-4 text-[#D4AF37]" />
+                  <span>المنتجات التي تم طلبها ({completedOrder.items.reduce((s, i) => s + i.quantity, 0)} قطع):</span>
+                </div>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {completedOrder.items.map((item) => (
+                    <div
+                      key={item.productId}
+                      className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#F8F5EE] border border-[#0D2B55]/10"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={item.image}
+                          alt={item.productName}
+                          className="w-9 h-9 rounded-lg object-cover border border-slate-200 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="font-bold text-[#0D2B55] truncate">{item.productName}</div>
+                          <div className="text-[11px] text-slate-500">
+                            الكمية: <span className="font-bold text-[#0D2B55]">×{item.quantity}</span> ({item.price} ج.م للقطعة)
+                          </div>
+                        </div>
+                      </div>
+                      <span className="font-black text-[#0D2B55] shrink-0">
+                        {item.price * item.quantity} ج.م
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex justify-between text-slate-600">
                 <span>المحافظة والعنوان:</span>
                 <span className="font-bold text-[#0D2B55]">{completedOrder.governorate} - {completedOrder.address}</span>
@@ -182,6 +263,12 @@ export default function CheckoutModal() {
                 <span>رقم الهاتف للتواصل:</span>
                 <span className="font-bold text-[#0D2B55] font-mono">{completedOrder.customerPhone}</span>
               </div>
+              {completedOrder.discount > 0 && (
+                <div className="flex justify-between text-emerald-700 font-bold">
+                  <span>خصم البرومو كود ({completedOrder.promoCodeUsed}):</span>
+                  <span>- {completedOrder.discount} ج.م</span>
+                </div>
+              )}
               <div className="flex justify-between text-slate-600">
                 <span>مصاريف الشحن:</span>
                 <span className="font-bold text-emerald-700">
@@ -302,6 +389,118 @@ export default function CheckoutModal() {
               />
             </div>
 
+            {/* Selected Products in Cart Summary */}
+            <div className="rounded-2xl bg-white border border-[#0D2B55]/15 p-4 space-y-3 shadow-sm">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <ShoppingBag className="w-4 h-4 text-[#0D2B55]" />
+                  <span className="text-xs sm:text-sm font-black text-[#0D2B55]">
+                    المنتجات المختارة في طلبك ({totalPieces} قطع)
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCheckoutOpen(false);
+                    setIsCartOpen(true);
+                  }}
+                  className="text-[11px] font-bold text-[#0D2B55] hover:text-[#D4AF37] underline cursor-pointer"
+                >
+                  تعديل السلة
+                </button>
+              </div>
+
+              {cart.length === 0 ? (
+                <p className="text-center text-xs text-slate-500 py-3">سلة مشترياتك فارغة حالياً</p>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {cart.map((item) => {
+                    const hasDirectDiscount = Boolean(
+                      item.product.originalPrice && item.product.originalPrice > item.product.price
+                    );
+                    const unitSavings =
+                      hasDirectDiscount && item.product.originalPrice
+                        ? item.product.originalPrice - item.product.price
+                        : 0;
+
+                    return (
+                      <div
+                        key={item.product.id}
+                        className="flex items-center justify-between gap-2.5 p-2.5 rounded-xl bg-[#F8F5EE] border border-[#0D2B55]/10"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                          <img
+                            src={item.product.image}
+                            alt={item.product.name}
+                            className="w-11 h-11 rounded-lg object-cover border border-slate-200 shrink-0 bg-white"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="text-xs font-bold text-[#0D2B55] truncate">
+                              {item.product.name}
+                            </div>
+                            <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px]">
+                              <span className="font-black text-[#0D2B55]">
+                                {item.product.price} ج.م
+                              </span>
+                              {hasDirectDiscount && item.product.originalPrice && (
+                                <>
+                                  <span className="text-slate-400 line-through">
+                                    {item.product.originalPrice} ج.م
+                                  </span>
+                                  <span className="px-1.5 py-0.2 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px]">
+                                    وفر {unitSavings * item.quantity} ج.م
+                                  </span>
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Quantity Controls + Line Total */}
+                        <div className="flex items-center gap-2 shrink-0">
+                          <div className="flex items-center gap-1.5 bg-white px-2 py-1 rounded-lg border border-[#0D2B55]/15">
+                            <button
+                              type="button"
+                              onClick={() => updateCartQuantity(item.product.id, item.quantity - 1)}
+                              className="text-[#0D2B55] hover:text-black cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="text-xs font-bold text-[#0D2B55] min-w-[14px] text-center">
+                              {item.quantity}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => updateCartQuantity(item.product.id, item.quantity + 1)}
+                              disabled={item.quantity >= item.product.stock}
+                              className={`text-[#0D2B55] hover:text-black cursor-pointer ${
+                                item.quantity >= item.product.stock ? 'opacity-30 cursor-not-allowed' : ''
+                              }`}
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+
+                          <div className="text-xs font-black text-[#0D2B55] min-w-[54px] text-left">
+                            {item.product.price * item.quantity} ج.م
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => removeFromCart(item.product.id)}
+                            className="text-red-500 hover:text-red-700 p-1 cursor-pointer"
+                            title="حذف المنتج"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
             {/* Promo Code Box */}
             <div className="p-3.5 rounded-xl bg-white border border-[#0D2B55]/15 space-y-2 shadow-sm">
               <label className="block text-xs font-bold text-[#0D2B55] text-right flex items-center justify-between">
@@ -312,7 +511,7 @@ export default function CheckoutModal() {
               <div className="flex gap-2">
                 <input
                   type="text"
-                  placeholder="أدخل الكود (مثال: NEFERTITI15)"
+                  placeholder="أدخل الكود هنا..."
                   value={promoCodeInput}
                   onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
                   disabled={!!appliedPromo}
@@ -346,15 +545,35 @@ export default function CheckoutModal() {
 
             {/* Calculations Breakdown */}
             <div className="rounded-xl bg-white p-4 border border-[#0D2B55]/15 space-y-2 text-xs shadow-sm">
+              {storeDiscountTotal > 0 && (
+                <>
+                  <div className="flex justify-between text-slate-400">
+                    <span>السعر الأصلي قبل خصم المتجر:</span>
+                    <span className="line-through font-bold">{originalSubtotal} ج.م</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-700 font-bold">
+                    <span>خصم المتجر المباشر على المنتجات:</span>
+                    <span>- {storeDiscountTotal} ج.م</span>
+                  </div>
+                </>
+              )}
+
               <div className="flex justify-between text-slate-600">
-                <span>المجموع الفرعي ({cart.reduce((s, i) => s + i.quantity, 0)} قطع):</span>
+                <span>المجموع الفرعي ({totalPieces} قطع):</span>
                 <span className="font-bold text-[#0D2B55]">{subtotal} ج.م</span>
               </div>
 
               {promoDiscount > 0 && (
                 <div className="flex justify-between text-emerald-700 font-bold">
-                  <span>خصم كود ({appliedPromo}):</span>
+                  <span>خصم البرومو كود ({appliedPromo}):</span>
                   <span>- {promoDiscount} ج.م</span>
+                </div>
+              )}
+
+              {storeDiscountTotal > 0 && promoDiscount > 0 && (
+                <div className="flex justify-between text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg font-black">
+                  <span>🎉 إجمالي التوفير (خصم المتجر + البرومو كود):</span>
+                  <span>{storeDiscountTotal + promoDiscount} ج.م</span>
                 </div>
               )}
 

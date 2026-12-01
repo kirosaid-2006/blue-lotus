@@ -141,7 +141,7 @@ export default function AdminDashboard() {
   const [newProdNameEn, setNewProdNameEn] = useState('');
   const [newProdCategory, setNewProdCategory] = useState('عطور ملكية');
   const [newProdPrice, setNewProdPrice] = useState<number>(500);
-  const [newProdOriginalPrice, setNewProdOriginalPrice] = useState<number>(700);
+  const [newProdOriginalPrice, setNewProdOriginalPrice] = useState<string>('');
   const [newProdStock, setNewProdStock] = useState<number>(20);
   const [newProdImage, setNewProdImage] = useState('');
   const [newProdDesc, setNewProdDesc] = useState('');
@@ -328,13 +328,17 @@ export default function AdminDashboard() {
   // Handle Add Product Submit
   const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
+    const parsedPrice = Number(newProdPrice);
+    const parsedOrig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
+    const validOriginalPrice = parsedOrig > parsedPrice ? parsedOrig : undefined;
+
     if (editingProduct) {
       updateProduct(editingProduct.id, {
         name: newProdName,
         nameEn: newProdNameEn,
         category: newProdCategory,
-        price: Number(newProdPrice),
-        originalPrice: Number(newProdOriginalPrice) || undefined,
+        price: parsedPrice,
+        originalPrice: validOriginalPrice,
         stock: Number(newProdStock),
         image: newProdImage || editingProduct.image,
         description: newProdDesc,
@@ -345,8 +349,8 @@ export default function AdminDashboard() {
         name: newProdName,
         nameEn: newProdNameEn,
         category: newProdCategory,
-        price: Number(newProdPrice),
-        originalPrice: Number(newProdOriginalPrice) || undefined,
+        price: parsedPrice,
+        originalPrice: validOriginalPrice,
         stock: Number(newProdStock),
         image: newProdImage || 'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?auto=format&fit=crop&w=800&q=80',
         description: newProdDesc,
@@ -404,7 +408,9 @@ export default function AdminDashboard() {
     setNewProdNameEn(prod.nameEn);
     setNewProdCategory(prod.category);
     setNewProdPrice(prod.price);
-    setNewProdOriginalPrice(prod.originalPrice || 0);
+    setNewProdOriginalPrice(
+      prod.originalPrice && prod.originalPrice > prod.price ? String(prod.originalPrice) : ''
+    );
     setNewProdStock(prod.stock);
     setNewProdImage(prod.image);
     setNewProdDesc(prod.description);
@@ -416,7 +422,7 @@ export default function AdminDashboard() {
     setNewProdNameEn('');
     setNewProdCategory('عطور ملكية');
     setNewProdPrice(500);
-    setNewProdOriginalPrice(700);
+    setNewProdOriginalPrice('');
     setNewProdStock(20);
     setNewProdImage('');
     setNewProdDesc('');
@@ -1122,10 +1128,15 @@ export default function AdminDashboard() {
                           {prod.category}
                         </span>
                         <h4 className="text-sm font-bold text-white mt-1 line-clamp-1">{prod.name}</h4>
-                        <div className="flex items-baseline gap-2 mt-1">
+                        <div className="flex items-baseline gap-2 mt-1 flex-wrap">
                           <span className="text-base font-black text-amber-400">{prod.price} ج.م</span>
-                          {prod.originalPrice && (
-                            <span className="text-xs text-slate-500 line-through">{prod.originalPrice} ج.م</span>
+                          {prod.originalPrice && prod.originalPrice > prod.price && (
+                            <>
+                              <span className="text-xs text-slate-500 line-through">{prod.originalPrice} ج.م</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
+                                خصم {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}%
+                              </span>
+                            </>
                           )}
                         </div>
                       </div>
@@ -2008,27 +2019,76 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">سعر البيع (ج.م) *</label>
-                  <input
-                    type="number"
-                    required
-                    value={newProdPrice}
-                    onChange={(e) => setNewProdPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
-                  />
+              <div className="p-3.5 rounded-2xl bg-[#050b14] border border-amber-500/25 space-y-3">
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-slate-200 font-bold mb-1">سعر البيع النهائي للعميل (ج.م) *</label>
+                    <input
+                      type="number"
+                      required
+                      min="1"
+                      value={newProdPrice}
+                      onChange={(e) => setNewProdPrice(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-[#091526] border border-amber-500/30 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-slate-200 font-bold">السعر قبل الخصم (اختياري)</label>
+                      {newProdOriginalPrice && (
+                        <button
+                          type="button"
+                          onClick={() => setNewProdOriginalPrice('')}
+                          className="text-[11px] text-red-400 hover:text-red-300 font-bold underline cursor-pointer"
+                        >
+                          إزالة الخصم
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="اتركه فارغاً بدون خصم"
+                      value={newProdOriginalPrice}
+                      onChange={(e) => setNewProdOriginalPrice(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl bg-[#091526] border border-amber-500/30 text-slate-200 focus:border-amber-400 focus:outline-none"
+                    />
+                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">السعر الأصلي قبل الخصم (ج.م)</label>
-                  <input
-                    type="number"
-                    value={newProdOriginalPrice}
-                    onChange={(e) => setNewProdOriginalPrice(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-slate-400 focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
+                {/* Live Discount Status Preview */}
+                {(() => {
+                  const orig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
+                  const sell = Number(newProdPrice);
+                  if (orig > sell && sell > 0) {
+                    const pct = Math.round(((orig - sell) / orig) * 100);
+                    return (
+                      <div className="p-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-between">
+                        <span>✓ خصم المنصة مُفعّل: خصم {pct}% (توفير {orig - sell} ج.م للعميل)</span>
+                        <button
+                          type="button"
+                          onClick={() => setNewProdOriginalPrice('')}
+                          className="px-2 py-0.5 rounded bg-red-950/80 text-red-300 border border-red-500/30 hover:bg-red-900 cursor-pointer"
+                        >
+                          شيل الخصم
+                        </button>
+                      </div>
+                    );
+                  }
+                  if (orig > 0 && orig <= sell) {
+                    return (
+                      <div className="p-2 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 text-[11px] font-bold">
+                        ⚠️ لتفعيل الخصم، اجعل &quot;السعر قبل الخصم&quot; أكبر من &quot;سعر البيع&quot; (حالياً لن يظهر خصم).
+                      </div>
+                    );
+                  }
+                  return (
+                    <div className="text-[11px] text-slate-400">
+                      بدون خصم مباشر على المنتج — العميل سيدفع {sell || 0} ج.م (ويظل البرومو كود شغالاً عند الطلب).
+                    </div>
+                  );
+                })()}
               </div>
 
               <div>

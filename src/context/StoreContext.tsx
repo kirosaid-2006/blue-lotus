@@ -140,20 +140,24 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isAdminLoggedIn, setIsAdminLoggedIn] = useState<boolean>(false);
 
   // Database mappers
-  const mapDbProductToApp = useCallback((db: any): Product => ({
-    id: db.id,
-    name: db.name,
-    nameEn: db.name_en || '',
-    category: db.category || 'عام',
-    price: Number(db.price),
-    originalPrice: db.original_price ? Number(db.original_price) : undefined,
-    stock: Number(db.stock ?? 20),
-    description: db.description || '',
-    image: db.image || '',
-    rating: Number(db.rating ?? 5),
-    reviewsCount: Number(db.reviews_count ?? 10),
-    isFeatured: Boolean(db.is_featured),
-  }), []);
+  const mapDbProductToApp = useCallback((db: any): Product => {
+    const parsedPrice = Number(db.price);
+    const parsedOriginal = db.original_price ? Number(db.original_price) : undefined;
+    return {
+      id: db.id,
+      name: db.name,
+      nameEn: db.name_en || '',
+      category: db.category || 'عام',
+      price: parsedPrice,
+      originalPrice: parsedOriginal && parsedOriginal > parsedPrice ? parsedOriginal : undefined,
+      stock: Number(db.stock ?? 20),
+      description: db.description || '',
+      image: db.image || '',
+      rating: Number(db.rating ?? 5),
+      reviewsCount: Number(db.reviews_count ?? 10),
+      isFeatured: Boolean(db.is_featured),
+    };
+  }, []);
 
   const mapDbPromoToApp = useCallback((db: any): PromoCode => ({
     id: db.id,
@@ -272,26 +276,48 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .channel('public_store_realtime')
           .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
             client.from('products').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
-              if (data) setProducts(data.map(mapDbProductToApp));
+              if (data) {
+                const mapped = data.map(mapDbProductToApp);
+                setProducts(mapped);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
+                } catch (e) {}
+              }
             });
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'promo_codes' }, () => {
             client.from('promo_codes').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
-              if (data) setPromoCodes(data.map(mapDbPromoToApp));
+              if (data) {
+                const mapped = data.map(mapDbPromoToApp);
+                setPromoCodes(mapped);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
+                } catch (e) {}
+              }
             });
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
             client.from('orders').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
-              if (data) setOrders(data.map(mapDbOrderToApp));
+              if (data) {
+                const mapped = data.map(mapDbOrderToApp);
+                setOrders(mapped);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
+                } catch (e) {}
+              }
             });
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, () => {
             client.from('store_settings').select('*').eq('id', 'singleton').maybeSingle().then(({ data }: any) => {
               if (data) {
-                setStoreSettings({
+                const updatedSettings = {
                   officialWhatsApp: data.official_whatsapp || '01012345678',
                   socialLinks: Array.isArray(data.social_links) ? data.social_links : INITIAL_SETTINGS.socialLinks,
-                });
+                };
+                setStoreSettings(updatedSettings);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updatedSettings));
+                } catch (e) {}
                 if (data.admin_password) setAdminPassword(data.admin_password);
                 if (data.free_shipping_threshold) setFreeShippingThreshold(Number(data.free_shipping_threshold));
               }
@@ -299,7 +325,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'governorates' }, () => {
             client.from('governorates').select('*').order('cost', { ascending: true }).then(({ data }: any) => {
-              if (data) setGovernorates(data.map((g: any) => ({ id: g.id, nameAr: g.name_ar, nameEn: g.name_en, cost: Number(g.cost) })));
+              if (data) {
+                const mapped = data.map((g: any) => ({ id: g.id, nameAr: g.name_ar, nameEn: g.name_en, cost: Number(g.cost) }));
+                setGovernorates(mapped);
+                try {
+                  localStorage.setItem(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
+                } catch (e) {}
+              }
             });
           })
           .subscribe();
@@ -405,6 +437,34 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     window.addEventListener('storage', handleStorageChange);
     return () => window.removeEventListener('storage', handleStorageChange);
   }, []);
+
+  // Keep cart items synchronized with latest product prices, discounts & stock
+  useEffect(() => {
+    setCart((prevCart) => {
+      if (prevCart.length === 0) return prevCart;
+      let changed = false;
+      const synced = prevCart
+        .map((item) => {
+          const latest = products.find((p) => p.id === item.product.id);
+          if (!latest) return item;
+          const nextQty = Math.min(item.quantity, latest.stock);
+          if (
+            latest.price !== item.product.price ||
+            latest.originalPrice !== item.product.originalPrice ||
+            latest.name !== item.product.name ||
+            latest.image !== item.product.image ||
+            latest.stock !== item.product.stock ||
+            nextQty !== item.quantity
+          ) {
+            changed = true;
+            return { product: latest, quantity: nextQty };
+          }
+          return item;
+        })
+        .filter((item) => item.quantity > 0);
+      return changed ? synced : prevCart;
+    });
+  }, [products]);
 
   // Sync Cart
   useEffect(() => {
@@ -581,8 +641,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
   // Products CRUD with synchronous LocalStorage & Supabase persistence
   const addProduct = (prodData: Omit<Product, 'id'>) => {
+    const cleanOriginalPrice =
+      prodData.originalPrice && prodData.originalPrice > prodData.price
+        ? prodData.originalPrice
+        : undefined;
     const newProduct: Product = {
       ...prodData,
+      originalPrice: cleanOriginalPrice,
       id: 'prod-' + Date.now(),
     };
     setProducts((prev) => {
@@ -600,7 +665,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         name_en: newProduct.nameEn,
         category: newProduct.category,
         price: newProduct.price,
-        original_price: newProduct.originalPrice || null,
+        original_price: cleanOriginalPrice ?? null,
         stock: newProduct.stock,
         description: newProduct.description,
         image: newProduct.image,
@@ -612,8 +677,18 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   const updateProduct = (id: string, updates: Partial<Product>) => {
+    const hasOriginalPriceUpdate = 'originalPrice' in updates;
+    const normalizedOriginalPrice =
+      updates.originalPrice && updates.originalPrice > 0 ? updates.originalPrice : undefined;
+
     setProducts((prev) => {
-      const updated = prev.map((p) => (p.id === id ? { ...p, ...updates } : p));
+      const updated = prev.map((p) => {
+        if (p.id !== id) return p;
+        const nextPrice = updates.price !== undefined ? updates.price : p.price;
+        const nextOrigRaw = hasOriginalPriceUpdate ? normalizedOriginalPrice : p.originalPrice;
+        const nextOrig = nextOrigRaw && nextOrigRaw > nextPrice ? nextOrigRaw : undefined;
+        return { ...p, ...updates, originalPrice: nextOrig };
+      });
       try {
         localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
       } catch (e) {}
@@ -626,7 +701,11 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (updates.nameEn !== undefined) dbUpdates.name_en = updates.nameEn;
       if (updates.category !== undefined) dbUpdates.category = updates.category;
       if (updates.price !== undefined) dbUpdates.price = updates.price;
-      if (updates.originalPrice !== undefined) dbUpdates.original_price = updates.originalPrice;
+      if (hasOriginalPriceUpdate) {
+        const nextPrice = updates.price !== undefined ? updates.price : products.find((p) => p.id === id)?.price ?? 0;
+        dbUpdates.original_price =
+          normalizedOriginalPrice && normalizedOriginalPrice > nextPrice ? normalizedOriginalPrice : null;
+      }
       if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
       if (updates.description !== undefined) dbUpdates.description = updates.description;
       if (updates.image !== undefined) dbUpdates.image = updates.image;
