@@ -15,6 +15,9 @@ import {
   Plus,
   Minus,
   Trash2,
+  Copy,
+  Check,
+  Truck,
 } from 'lucide-react';
 import { Order } from '../types';
 
@@ -25,6 +28,8 @@ export default function CheckoutModal() {
     isCheckoutOpen,
     setIsCheckoutOpen,
     setIsCartOpen,
+    setCurrentView,
+    setActiveTrackingOrderId,
     updateCartQuantity,
     removeFromCart,
     governorates,
@@ -48,6 +53,7 @@ export default function CheckoutModal() {
 
   // Completed order state
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -170,6 +176,7 @@ export default function CheckoutModal() {
   const handleClose = () => {
     setIsCheckoutOpen(false);
     setCompletedOrder(null);
+    setCopiedCode(false);
     setCustomerName('');
     setCustomerPhone('');
     setAddress('');
@@ -178,6 +185,22 @@ export default function CheckoutModal() {
     setPromoDiscount(0);
     setPromoMessage(null);
     setFormError(null);
+  };
+
+  const handleTrackCompletedOrder = () => {
+    const orderId = completedOrder?.id || null;
+    handleClose();
+    if (orderId) setActiveTrackingOrderId(orderId);
+    setCurrentView('tracking');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCopyOrderCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 2000);
+    } catch (e) {}
   };
 
   return (
@@ -214,13 +237,34 @@ export default function CheckoutModal() {
             </div>
 
             <div>
-              <span className="px-3 py-1 rounded-full bg-[#E6F0FF] border border-[#0D2B55]/20 text-[#0D2B55] font-mono text-sm font-bold">
-                رقم الأوردر: #{completedOrder.orderNumber}
-              </span>
-              <h4 className="text-2xl font-black text-[#0D2B55] mt-3">
-                شكراً لاختيارك Blue Lotus Skincare يا {completedOrder.customerName}! 🌸
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#E6F0FF] border border-[#0D2B55]/15 text-[#0D2B55] text-xs sm:text-sm font-bold">
+                <span>رقم الأوردر:</span>
+                <span dir="ltr" className="tabular-nums font-bold">
+                  #{completedOrder.orderNumber}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyOrderCode(completedOrder.orderNumber)}
+                  className="mr-1 p-1 rounded-full hover:bg-white text-[#0D2B55]/70 hover:text-[#0D2B55] transition-colors cursor-pointer"
+                  title="نسخ رقم الأوردر"
+                  aria-label="نسخ رقم الأوردر"
+                >
+                  {copiedCode ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5" />
+                  )}
+                </button>
+              </div>
+              {copiedCode && (
+                <p className="text-[11px] font-semibold text-emerald-700 mt-1">
+                  تم نسخ رقم الأوردر
+                </p>
+              )}
+              <h4 className="text-xl sm:text-2xl font-bold text-[#0D2B55] mt-3">
+                شكراً لاختيارك Blue Lotus Skincare يا {completedOrder.customerName}!
               </h4>
-              <p className="text-sm text-slate-600 mt-2 max-w-md mx-auto">
+              <p className="text-xs sm:text-sm text-slate-600 mt-2 max-w-md mx-auto">
                 تم تسجيل طلبك بنجاح. سيتواصل معك أحد مسؤولي التأكيد خلال دقائق لتأكيد الموعد وتجهيز شحنتك.
               </p>
             </div>
@@ -286,18 +330,29 @@ export default function CheckoutModal() {
               </div>
             </div>
 
-            {/* Order Confirmation Notice & Return to Store */}
+            {/* Order Confirmation Notice & Actions */}
             <div className="space-y-3 pt-2">
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs text-center font-bold">
-                ✓ تم حفظ طلبك وسيتواصل معك مندوبنا هاتفياً لتأكيد الشحن والتوصيل.
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs text-center font-semibold leading-relaxed">
+                طلبك محفوظ تلقائياً في صفحة «تتبع طلبك» على هذا الجهاز — تقدر تضغط عليه وتشوف حالته في أي وقت بدون الحاجة لإدخال الكود.
               </div>
 
-              <button
-                onClick={handleClose}
-                className="w-full py-3.5 rounded-2xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] text-sm font-black transition-all cursor-pointer shadow-md"
-              >
-                العودة للتسوق في المتجر
-              </button>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleTrackCompletedOrder}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] border border-[#0D2B55] hover:border-[#D4AF37]/70 text-sm font-semibold transition-all cursor-pointer shadow-md flex items-center justify-center gap-2"
+                >
+                  <Truck className="w-4 h-4 shrink-0" />
+                  <span>تتبع حالة طلبي الآن</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClose}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-white hover:bg-[#EEF3FA] text-[#0D2B55] border border-[#0D2B55]/15 text-sm font-semibold transition-all cursor-pointer"
+                >
+                  العودة للتسوق
+                </button>
+              </div>
             </div>
           </div>
         ) : (

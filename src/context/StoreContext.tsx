@@ -41,6 +41,10 @@ interface StoreContextType {
   products: Product[];
   promoCodes: PromoCode[];
   orders: Order[];
+  myOrders: Order[];
+  rememberMyOrder: (orderId: string) => void;
+  activeTrackingOrderId: string | null;
+  setActiveTrackingOrderId: (id: string | null) => void;
   governorates: GovernorateShipping[];
   freeShippingThreshold: number;
   cart: CartItem[];
@@ -130,6 +134,7 @@ const STORAGE_KEYS = {
   HERO_BANNERS: 'blue_lotus_hero_banners_v1',
   PROMO_CODES: 'blue_lotus_promo_codes_v4',
   ORDERS: 'blue_lotus_orders_v4',
+  MY_ORDER_IDS: 'blue_lotus_my_order_ids_v1',
   GOVERNORATES: 'blue_lotus_governorates_v4',
   CART: 'blue_lotus_cart_v4',
   SETTINGS: 'blue_lotus_settings_v4',
@@ -179,6 +184,8 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [heroBanners, setHeroBanners] = useState<HeroBanner[]>(INITIAL_HERO_BANNERS);
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>(INITIAL_PROMO_CODES);
   const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
+  const [myOrderIds, setMyOrderIds] = useState<string[]>([]);
+  const [activeTrackingOrderId, setActiveTrackingOrderId] = useState<string | null>(null);
   const [governorates, setGovernorates] = useState<GovernorateShipping[]>(INITIAL_GOVERNORATES);
   const [freeShippingThreshold, setFreeShippingThreshold] = useState<number>(1200);
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -512,6 +519,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const storedOrders = localStorage.getItem(STORAGE_KEYS.ORDERS);
       if (storedOrders) setOrders(JSON.parse(storedOrders));
 
+      const storedMyOrderIds = localStorage.getItem(STORAGE_KEYS.MY_ORDER_IDS);
+      if (storedMyOrderIds) {
+        const parsedIds = JSON.parse(storedMyOrderIds);
+        if (Array.isArray(parsedIds)) setMyOrderIds(parsedIds);
+      }
+
       const storedGovs = localStorage.getItem(STORAGE_KEYS.GOVERNORATES);
       if (storedGovs) setGovernorates(JSON.parse(storedGovs));
 
@@ -548,6 +561,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setProducts(JSON.parse(e.newValue));
         } else if (e.key === STORAGE_KEYS.ORDERS) {
           setOrders(JSON.parse(e.newValue));
+        } else if (e.key === STORAGE_KEYS.MY_ORDER_IDS) {
+          const parsedIds = JSON.parse(e.newValue);
+          if (Array.isArray(parsedIds)) setMyOrderIds(parsedIds);
         } else if (e.key === STORAGE_KEYS.PROMO_CODES) {
           setPromoCodes(JSON.parse(e.newValue));
         } else if (e.key === STORAGE_KEYS.GOVERNORATES) {
@@ -1323,6 +1339,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return updated;
     });
 
+    // Save this order ID on the customer's device so they can track it anytime without memorizing the code
+    setMyOrderIds((prev) => {
+      const updated = [newOrder.id, ...prev.filter((id) => id !== newOrder.id)];
+      try {
+        localStorage.setItem(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+    setActiveTrackingOrderId(newOrder.id);
+
     // Supabase Persistence for Order
     const client = getSupabaseClient();
     if (client) {
@@ -1449,12 +1475,33 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
     return `https://wa.me/${cleanPhone}?text=${encodeURIComponent(message)}`;
   };
 
+  const rememberMyOrder = useCallback((orderId: string) => {
+    setMyOrderIds((prev) => {
+      if (prev.includes(orderId)) return prev;
+      const updated = [orderId, ...prev];
+      try {
+        localStorage.setItem(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
+      } catch (e) {}
+      return updated;
+    });
+  }, []);
+
+  const myOrders = React.useMemo(() => {
+    if (myOrderIds.length === 0) return [];
+    const idSet = new Set(myOrderIds);
+    return orders.filter((o) => idSet.has(o.id) || idSet.has(o.orderNumber));
+  }, [orders, myOrderIds]);
+
   return (
     <StoreContext.Provider
       value={{
         products,
         promoCodes,
         orders,
+        myOrders,
+        rememberMyOrder,
+        activeTrackingOrderId,
+        setActiveTrackingOrderId,
         governorates,
         freeShippingThreshold,
         cart,

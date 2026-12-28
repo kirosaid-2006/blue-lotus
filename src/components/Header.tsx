@@ -8,6 +8,7 @@ import { ShoppingBag, Truck } from 'lucide-react';
 export default function Header() {
   const {
     cart,
+    myOrders,
     setIsCartOpen,
     currentView,
     setCurrentView,
@@ -16,6 +17,9 @@ export default function Header() {
   } = useStore();
 
   const totalItems = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const hasActiveOrder = myOrders.some(
+    (o) => o.status !== 'delivered' && o.status !== 'cancelled' && o.status !== 'returned'
+  );
   const subtotal = getCartSubtotal();
   const diffToFree = Math.max(0, freeShippingThreshold - subtotal);
 
@@ -98,13 +102,19 @@ export default function Header() {
           <button
             type="button"
             onClick={() => setCurrentView('tracking')}
-            className={`px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
+            className={`relative px-2.5 sm:px-4 py-1 sm:py-1.5 rounded-full text-[11px] sm:text-[13px] font-semibold transition-all cursor-pointer whitespace-nowrap ${
               currentView === 'tracking'
                 ? 'bg-[#0D2B55] text-white shadow-sm'
                 : 'text-[#0D2B55]/70 hover:text-[#0D2B55] hover:bg-[#F8F5EE]'
             }`}
           >
             تتبع طلبك
+            {hasActiveOrder && currentView !== 'tracking' && (
+              <span
+                className="absolute top-0.5 left-1 w-2 h-2 rounded-full bg-[#D4AF37] ring-2 ring-white"
+                aria-label="لديك طلب نشط"
+              />
+            )}
           </button>
         </nav>
 
