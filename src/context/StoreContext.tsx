@@ -1,8 +1,10 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import {
   Product,
+  ProductProfileMeta,
+  HeroBanner,
   PromoCode,
   Order,
   OrderStatus,
@@ -18,6 +20,7 @@ import {
   INITIAL_ORDERS,
   INITIAL_GOVERNORATES,
   INITIAL_SETTINGS,
+  INITIAL_HERO_BANNERS,
 } from '../data/initialData';
 import { getSupabaseClient, isSupabaseConfigured, resetSupabaseClient } from '../lib/supabase';
 
@@ -47,6 +50,19 @@ interface StoreContextType {
   setIsCheckoutOpen: (open: boolean) => void;
   currentView: 'store' | 'admin' | 'tracking';
   setCurrentView: (view: 'store' | 'admin' | 'tracking') => void;
+  selectedCategory: string;
+  setSelectedCategory: (cat: string) => void;
+  selectedProductId: string | null;
+  setSelectedProductId: (id: string | null) => void;
+  selectedProduct: Product | null;
+
+  // Hero Banners (Ads Carousel)
+  heroBanners: HeroBanner[];
+  addHeroBanner: (banner: Omit<HeroBanner, 'id' | 'order'>) => void;
+  updateHeroBanner: (id: string, updates: Partial<HeroBanner>) => void;
+  deleteHeroBanner: (id: string) => void;
+  moveHeroBanner: (id: string, direction: 'up' | 'down') => void;
+  resetHeroBanners: () => void;
   
   // Cloud Database (Supabase) Sync
   isCloudConnected: boolean;
@@ -110,6 +126,8 @@ const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
 const STORAGE_KEYS = {
   PRODUCTS: 'blue_lotus_products_v4',
+  PRODUCT_PROFILES: 'blue_lotus_product_profiles_v1',
+  HERO_BANNERS: 'blue_lotus_hero_banners_v1',
   PROMO_CODES: 'blue_lotus_promo_codes_v4',
   ORDERS: 'blue_lotus_orders_v4',
   GOVERNORATES: 'blue_lotus_governorates_v4',
@@ -119,8 +137,46 @@ const STORAGE_KEYS = {
   ADMIN_LOGGED_IN: 'blue_lotus_admin_auth_v4',
 };
 
+const mergeProfileIntoProduct = (
+  prod: Product,
+  profiles: Record<string, ProductProfileMeta>
+): Product => {
+  const meta = profiles[prod.id];
+  if (!meta) return prod;
+  return {
+    ...prod,
+    images: Array.isArray(meta.images) ? meta.images : prod.images,
+    ingredients: meta.ingredients ?? prod.ingredients,
+    uses: meta.uses ?? prod.uses,
+    howToUse: meta.howToUse ?? prod.howToUse,
+    warnings: meta.warnings ?? prod.warnings,
+  };
+};
+
+const profilesArrayToMap = (arr: any): Record<string, ProductProfileMeta> => {
+  const map: Record<string, ProductProfileMeta> = {};
+  if (Array.isArray(arr)) {
+    for (const item of arr) {
+      if (item && typeof item === 'object' && item.productId) {
+        map[item.productId] = {
+          productId: item.productId,
+          images: Array.isArray(item.images) ? item.images : [],
+          ingredients: typeof item.ingredients === 'string' ? item.ingredients : '',
+          uses: typeof item.uses === 'string' ? item.uses : '',
+          howToUse: typeof item.howToUse === 'string' ? item.howToUse : '',
+          warnings: typeof item.warnings === 'string' ? item.warnings : '',
+        };
+      }
+    }
+  }
+  return map;
+};
+
 export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [productProfiles, setProductProfiles] = useState<Record<string, ProductProfileMeta>>({});
+  const productProfilesRef = useRef<Record<string, ProductProfileMeta>>({});
+  const [heroBanners, setHeroBanners] = useState<HeroBanner[]>(INITIAL_HERO_BANNERS);
   const [promoCodes, setPromoCodes] = useState<PromoCode[]>(INITIAL_PROMO_CODES);
   const [orders, setOrders] = useState<Order[]>(INITIAL_ORDERS);
   const [governorates, setGovernorates] = useState<GovernorateShipping[]>(INITIAL_GOVERNORATES);
@@ -131,6 +187,16 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [currentView, setCurrentView] = useState<'store' | 'admin' | 'tracking'>('store');
+  const [selectedCategory, setSelectedCategory] = useState<string>('الكل');
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+
+  const selectedProduct = selectedProductId
+    ? products.find((p) => p.id === selectedProductId) || null
+    : null;
+
+  useEffect(() => {
+    productProfilesRef.current = productProfiles;
+  }, [productProfiles]);
 
   // Supabase Cloud State
   const [isCloudConnected, setIsCloudConnected] = useState<boolean>(false);
@@ -201,18 +267,84 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     updatedAt: db.updated_at,
   }), []);
 
+  const applySettingsRows = useCallback((rows: any[]) => {
+    const singleton = rows.find((r) => r.id === 'singleton');
+    if (singleton) {
+      const updatedSettings: StoreSettings = {
+        officialWhatsApp: singleton.official_whatsapp || '01012345678',
+        socialLinks: Array.isArray(singleton.social_links) ? singleton.social_links : INITIAL_SETTINGS.socialLinks,
+      };
+      setStoreSettings(updatedSettings);
+      try {
+        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updatedSettings));
+      } catch (e) {}
+      if (singleton.admin_password) {
+        setAdminPassword(singleton.admin_password);
+        try {
+          localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, singleton.admin_password);
+        } catch (e) {}
+      }
+      if (singleton.free_shipping_threshold) {
+        setFreeShippingThreshold(Number(singleton.free_shipping_threshold));
+      }
+    }
+
+    const bannersRow = rows.find((r) => r.id === 'hero_banners');
+    if (bannersRow && Array.isArray(bannersRow.social_links)) {
+      const sorted = [...(bannersRow.social_links as HeroBanner[])].sort(
+        (a, b) => (a.order ?? 0) - (b.order ?? 0)
+      );
+      setHeroBanners(sorted);
+      try {
+        localStorage.setItem(STORAGE_KEYS.HERO_BANNERS, JSON.stringify(sorted));
+      } catch (e) {}
+    }
+
+    const profilesRow = rows.find((r) => r.id === 'product_profiles');
+    if (profilesRow && Array.isArray(profilesRow.social_links)) {
+      const nextProfiles = profilesArrayToMap(profilesRow.social_links);
+      productProfilesRef.current = nextProfiles;
+      setProductProfiles(nextProfiles);
+      try {
+        localStorage.setItem(STORAGE_KEYS.PRODUCT_PROFILES, JSON.stringify(nextProfiles));
+      } catch (e) {}
+      setProducts((prev) => {
+        const merged = prev.map((p) => mergeProfileIntoProduct(p, nextProfiles));
+        try {
+          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
+        } catch (e) {}
+        return merged;
+      });
+    }
+  }, []);
+
   const loadFromSupabase = useCallback(async (client: any) => {
     if (!client) return;
     try {
-      // 1. Products
+      // 1. Settings, Hero Banners & Product Profiles (in one round-trip)
+      let latestProfiles = productProfilesRef.current;
+      const { data: settingRows, error: sErr } = await client
+        .from('store_settings')
+        .select('*')
+        .in('id', ['singleton', 'hero_banners', 'product_profiles']);
+      if (!sErr && Array.isArray(settingRows)) {
+        const profilesRow = settingRows.find((r: any) => r.id === 'product_profiles');
+        if (profilesRow && Array.isArray(profilesRow.social_links)) {
+          latestProfiles = profilesArrayToMap(profilesRow.social_links);
+          productProfilesRef.current = latestProfiles;
+        }
+        applySettingsRows(settingRows);
+      }
+
+      // 2. Products (merged with latest profiles)
       const { data: prods, error: pErr } = await client.from('products').select('*').order('created_at', { ascending: false });
       if (!pErr && prods && prods.length > 0) {
-        const mapped = prods.map(mapDbProductToApp);
+        const mapped = prods.map((db: any) => mergeProfileIntoProduct(mapDbProductToApp(db), latestProfiles));
         setProducts(mapped);
         localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
       }
 
-      // 2. Promo Codes
+      // 3. Promo Codes
       const { data: codes, error: cErr } = await client.from('promo_codes').select('*').order('created_at', { ascending: false });
       if (!cErr && codes) {
         const mapped = codes.map(mapDbPromoToApp);
@@ -220,30 +352,12 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
       }
 
-      // 3. Orders
+      // 4. Orders
       const { data: ords, error: oErr } = await client.from('orders').select('*').order('created_at', { ascending: false });
       if (!oErr && ords) {
         const mapped = ords.map(mapDbOrderToApp);
         setOrders(mapped);
         localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
-      }
-
-      // 4. Store Settings
-      const { data: sets, error: sErr } = await client.from('store_settings').select('*').eq('id', 'singleton').maybeSingle();
-      if (!sErr && sets) {
-        const updatedSettings: StoreSettings = {
-          officialWhatsApp: sets.official_whatsapp || '01012345678',
-          socialLinks: Array.isArray(sets.social_links) ? sets.social_links : INITIAL_SETTINGS.socialLinks,
-        };
-        setStoreSettings(updatedSettings);
-        localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updatedSettings));
-        if (sets.admin_password) {
-          setAdminPassword(sets.admin_password);
-          localStorage.setItem(STORAGE_KEYS.ADMIN_PASSWORD, sets.admin_password);
-        }
-        if (sets.free_shipping_threshold) {
-          setFreeShippingThreshold(Number(sets.free_shipping_threshold));
-        }
       }
 
       // 5. Governorates
@@ -261,7 +375,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     } catch (err) {
       console.warn('Supabase fetch error:', err);
     }
-  }, [mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
+  }, [applySettingsRows, mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
 
   // Connect & Realtime Sync with Supabase on mount
   useEffect(() => {
@@ -277,7 +391,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           .on('postgres_changes', { event: '*', schema: 'public', table: 'products' }, () => {
             client.from('products').select('*').order('created_at', { ascending: false }).then(({ data }: any) => {
               if (data) {
-                const mapped = data.map(mapDbProductToApp);
+                const mapped = data.map((db: any) =>
+                  mergeProfileIntoProduct(mapDbProductToApp(db), productProfilesRef.current)
+                );
                 setProducts(mapped);
                 try {
                   localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
@@ -308,20 +424,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             });
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'store_settings' }, () => {
-            client.from('store_settings').select('*').eq('id', 'singleton').maybeSingle().then(({ data }: any) => {
-              if (data) {
-                const updatedSettings = {
-                  officialWhatsApp: data.official_whatsapp || '01012345678',
-                  socialLinks: Array.isArray(data.social_links) ? data.social_links : INITIAL_SETTINGS.socialLinks,
-                };
-                setStoreSettings(updatedSettings);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.SETTINGS, JSON.stringify(updatedSettings));
-                } catch (e) {}
-                if (data.admin_password) setAdminPassword(data.admin_password);
-                if (data.free_shipping_threshold) setFreeShippingThreshold(Number(data.free_shipping_threshold));
-              }
-            });
+            client
+              .from('store_settings')
+              .select('*')
+              .in('id', ['singleton', 'hero_banners', 'product_profiles'])
+              .then(({ data }: any) => {
+                if (Array.isArray(data)) {
+                  applySettingsRows(data);
+                }
+              });
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'governorates' }, () => {
             client.from('governorates').select('*').order('cost', { ascending: true }).then(({ data }: any) => {
@@ -341,7 +452,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         };
       }
     }
-  }, [loadFromSupabase, mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
+  }, [applySettingsRows, loadFromSupabase, mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
 
   const saveSupabaseConfig = async (url: string, key: string): Promise<boolean> => {
     try {
@@ -371,9 +482,26 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Initialize from LocalStorage
   useEffect(() => {
     try {
+      let loadedProfiles: Record<string, ProductProfileMeta> = {};
+      const storedProfiles = localStorage.getItem(STORAGE_KEYS.PRODUCT_PROFILES);
+      if (storedProfiles) {
+        loadedProfiles = JSON.parse(storedProfiles);
+        productProfilesRef.current = loadedProfiles;
+        setProductProfiles(loadedProfiles);
+      }
+
+      const storedBanners = localStorage.getItem(STORAGE_KEYS.HERO_BANNERS);
+      if (storedBanners) {
+        const parsed = JSON.parse(storedBanners);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setHeroBanners([...parsed].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)));
+        }
+      }
+
       const storedProds = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
       if (storedProds) {
-        setProducts(JSON.parse(storedProds));
+        const parsedProds: Product[] = JSON.parse(storedProds);
+        setProducts(parsedProds.map((p) => mergeProfileIntoProduct(p, loadedProfiles)));
       } else {
         localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
       }
@@ -428,6 +556,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           setStoreSettings(JSON.parse(e.newValue));
         } else if (e.key === STORAGE_KEYS.ADMIN_PASSWORD) {
           setAdminPassword(e.newValue);
+        } else if (e.key === STORAGE_KEYS.HERO_BANNERS) {
+          setHeroBanners(JSON.parse(e.newValue));
+        } else if (e.key === STORAGE_KEYS.PRODUCT_PROFILES) {
+          const parsed = JSON.parse(e.newValue);
+          productProfilesRef.current = parsed;
+          setProductProfiles(parsed);
+          setProducts((prev) => prev.map((p) => mergeProfileIntoProduct(p, parsed)));
         }
       } catch (err) {
         console.error('Storage sync error:', err);
@@ -638,16 +773,94 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     return cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   };
 
+  // Persist Hero Banners to LocalStorage & Supabase (separate row in store_settings)
+  const persistHeroBanners = (banners: HeroBanner[]) => {
+    const normalized = banners.map((b, idx) => ({ ...b, order: idx }));
+    setHeroBanners(normalized);
+    try {
+      localStorage.setItem(STORAGE_KEYS.HERO_BANNERS, JSON.stringify(normalized));
+    } catch (e) {}
+    const client = getSupabaseClient();
+    if (client) {
+      client
+        .from('store_settings')
+        .upsert({
+          id: 'hero_banners',
+          social_links: normalized,
+          updated_at: new Date().toISOString(),
+        })
+        .then();
+    }
+  };
+
+  const addHeroBanner = (bannerData: Omit<HeroBanner, 'id' | 'order'>) => {
+    const newBanner: HeroBanner = {
+      ...bannerData,
+      id: 'banner-' + Date.now(),
+      order: heroBanners.length,
+    };
+    persistHeroBanners([...heroBanners, newBanner]);
+  };
+
+  const updateHeroBanner = (id: string, updates: Partial<HeroBanner>) => {
+    const next = heroBanners.map((b) => (b.id === id ? { ...b, ...updates } : b));
+    persistHeroBanners(next);
+  };
+
+  const deleteHeroBanner = (id: string) => {
+    const next = heroBanners.filter((b) => b.id !== id);
+    persistHeroBanners(next);
+  };
+
+  const moveHeroBanner = (id: string, direction: 'up' | 'down') => {
+    const idx = heroBanners.findIndex((b) => b.id === id);
+    if (idx === -1) return;
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (swapIdx < 0 || swapIdx >= heroBanners.length) return;
+    const next = [...heroBanners];
+    [next[idx], next[swapIdx]] = [next[swapIdx], next[idx]];
+    persistHeroBanners(next);
+  };
+
+  const resetHeroBanners = () => {
+    persistHeroBanners(INITIAL_HERO_BANNERS);
+  };
+
+  // Persist Product Profiles metadata (extra images, ingredients, uses, howToUse, warnings)
+  const persistProductProfiles = (nextProfiles: Record<string, ProductProfileMeta>) => {
+    productProfilesRef.current = nextProfiles;
+    setProductProfiles(nextProfiles);
+    try {
+      localStorage.setItem(STORAGE_KEYS.PRODUCT_PROFILES, JSON.stringify(nextProfiles));
+    } catch (e) {}
+    const client = getSupabaseClient();
+    if (client) {
+      client
+        .from('store_settings')
+        .upsert({
+          id: 'product_profiles',
+          social_links: Object.values(nextProfiles),
+          updated_at: new Date().toISOString(),
+        })
+        .then();
+    }
+  };
+
   // Products CRUD with synchronous LocalStorage & Supabase persistence
   const addProduct = (prodData: Omit<Product, 'id'>) => {
     const cleanOriginalPrice =
       prodData.originalPrice && prodData.originalPrice > prodData.price
         ? prodData.originalPrice
         : undefined;
+    const newId = 'prod-' + Date.now();
+    const cleanImages = Array.isArray(prodData.images)
+      ? prodData.images.filter((u) => Boolean(u && u.trim()))
+      : [];
     const newProduct: Product = {
       ...prodData,
+      images: cleanImages,
       originalPrice: cleanOriginalPrice,
-      id: 'prod-' + Date.now(),
+      id: newId,
     };
     setProducts((prev) => {
       const updated = [newProduct, ...prev];
@@ -656,6 +869,28 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+
+    if (
+      cleanImages.length > 0 ||
+      prodData.ingredients ||
+      prodData.uses ||
+      prodData.howToUse ||
+      prodData.warnings
+    ) {
+      const nextProfiles: Record<string, ProductProfileMeta> = {
+        ...productProfilesRef.current,
+        [newId]: {
+          productId: newId,
+          images: cleanImages,
+          ingredients: prodData.ingredients || '',
+          uses: prodData.uses || '',
+          howToUse: prodData.howToUse || '',
+          warnings: prodData.warnings || '',
+        },
+      };
+      persistProductProfiles(nextProfiles);
+    }
+
     const client = getSupabaseClient();
     if (client) {
       client.from('products').insert({
@@ -693,6 +928,30 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+
+    const hasProfileUpdates =
+      'images' in updates ||
+      'ingredients' in updates ||
+      'uses' in updates ||
+      'howToUse' in updates ||
+      'warnings' in updates;
+
+    if (hasProfileUpdates) {
+      const existing = productProfilesRef.current[id] || { productId: id };
+      const nextProfiles: Record<string, ProductProfileMeta> = {
+        ...productProfilesRef.current,
+        [id]: {
+          productId: id,
+          images: 'images' in updates ? (updates.images || []).filter(Boolean) : existing.images || [],
+          ingredients: 'ingredients' in updates ? updates.ingredients || '' : existing.ingredients || '',
+          uses: 'uses' in updates ? updates.uses || '' : existing.uses || '',
+          howToUse: 'howToUse' in updates ? updates.howToUse || '' : existing.howToUse || '',
+          warnings: 'warnings' in updates ? updates.warnings || '' : existing.warnings || '',
+        },
+      };
+      persistProductProfiles(nextProfiles);
+    }
+
     const client = getSupabaseClient();
     if (client) {
       const dbUpdates: any = {};
@@ -708,7 +967,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (updates.stock !== undefined) dbUpdates.stock = updates.stock;
       if (updates.description !== undefined) dbUpdates.description = updates.description;
       if (updates.image !== undefined) dbUpdates.image = updates.image;
-      client.from('products').update(dbUpdates).eq('id', id).then();
+      if (Object.keys(dbUpdates).length > 0) {
+        client.from('products').update(dbUpdates).eq('id', id).then();
+      }
     }
   };
 
@@ -720,7 +981,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       } catch (e) {}
       return updated;
     });
+    if (productProfilesRef.current[id]) {
+      const nextProfiles = { ...productProfilesRef.current };
+      delete nextProfiles[id];
+      persistProductProfiles(nextProfiles);
+    }
     removeFromCart(id);
+    if (selectedProductId === id) setSelectedProductId(null);
     const client = getSupabaseClient();
     if (client) {
       client.from('products').delete().eq('id', id).then();
@@ -1197,6 +1464,17 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
         setIsCheckoutOpen,
         currentView,
         setCurrentView,
+        selectedCategory,
+        setSelectedCategory,
+        selectedProductId,
+        setSelectedProductId,
+        selectedProduct,
+        heroBanners,
+        addHeroBanner,
+        updateHeroBanner,
+        deleteHeroBanner,
+        moveHeroBanner,
+        resetHeroBanners,
         isCloudConnected,
         saveSupabaseConfig,
         disconnectSupabase,

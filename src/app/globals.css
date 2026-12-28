@@ -1,26 +1,50 @@
-@import url('https://fonts.googleapis.com/css2?family=Alexandria:wght@300;400;500;600;700;800;900&family=Cinzel:wght@600;700;900&family=Amiri:wght@400;700&display=swap');
 @import "tailwindcss";
 
+@theme inline {
+  /* Strict 3-font bilingual typography system:
+     - Manrope: English body, product names, prices, buttons, nav & UI
+     - Cormorant Garamond: English headings & section titles
+     - Cairo: All Arabic text (automatically resolved via Unicode range) */
+  --font-sans: var(--font-manrope), var(--font-cairo);
+  --font-serif: var(--font-cormorant), var(--font-cairo);
+  --font-mono: var(--font-manrope), var(--font-cairo);
+}
+
 :root {
-  --background: #F8F5EE;
+  --background: #FBF9F5;
   --foreground: #0D2B55;
   --royal-navy: #0D2B55;
   --champagne-gold: #D4AF37;
   --warm-cream: #F8F5EE;
+  --ivory: #FBF9F5;
   --powder-blue: #E6F0FF;
   --sage-green: #A7C4A0;
 }
 
-html {
-  scroll-behavior: smooth;
-  direction: rtl;
-}
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    font-family: var(--font-manrope), var(--font-cairo);
+  }
 
-body {
-  background-color: #F8F5EE;
-  color: #0D2B55;
-  font-family: 'Alexandria', sans-serif;
-  overflow-x: hidden;
+  body {
+    background-color: #FBF9F5;
+    color: #0D2B55;
+    overflow-x: hidden;
+    font-family: var(--font-manrope), var(--font-cairo);
+  }
+
+  [dir="rtl"] {
+    direction: rtl;
+  }
+
+  [dir="ltr"] {
+    direction: ltr;
+  }
+
+  :lang(en) :is(h1, h2, h3, h4, h5, h6) {
+    font-family: var(--font-cormorant), var(--font-cairo);
+  }
 }
 
 /* Luxury Gold Accent Text */
@@ -28,16 +52,55 @@ body {
   color: #D4AF37;
 }
 
+/* Hide scrollbars cleanly for horizontal pills & galleries */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Smooth subtle animations */
+@keyframes heroKenBurns {
+  0% {
+    transform: scale(1);
+  }
+  100% {
+    transform: scale(1.04);
+  }
+}
+
+.animate-ken-burns {
+  animation: heroKenBurns 8s ease-out forwards;
+}
+
+@keyframes modalFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-modal-in {
+  animation: modalFadeUp 0.25s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Custom Scrollbar */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 6px;
+  height: 6px;
 }
 ::-webkit-scrollbar-track {
   background: #F8F5EE;
 }
 ::-webkit-scrollbar-thumb {
-  background: #0D2B55;
-  border-radius: 4px;
+  background: #0D2B55/30;
+  border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #D4AF37;

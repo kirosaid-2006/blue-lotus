@@ -1,4 +1,4 @@
-import { Product, PromoCode, Order, GovernorateShipping, StoreSettings } from '../types';
+import { Product, PromoCode, Order, GovernorateShipping, StoreSettings, HeroBanner } from '../types';
 
 export const INITIAL_GOVERNORATES: GovernorateShipping[] = [
   { id: 'cairo', nameAr: 'القاهرة', nameEn: 'Cairo', cost: 50 },
@@ -104,3 +104,77 @@ export const INITIAL_SETTINGS: StoreSettings = {
     { id: 'soc-3', platform: 'tiktok', url: 'https://tiktok.com' },
   ],
 };
+
+// Initial Hero Ad Banners (Unified Nano Banana widescreen editorial banners for Desktop & Mobile)
+export const INITIAL_HERO_BANNERS: HeroBanner[] = [
+  {
+    id: 'banner-1',
+    image: '/banners/banner-moisturizing-winter.jpg',
+    eyebrow: 'WINTER HYDRATION',
+    title: 'ترطيب عميق ونعومة تدوم في الشتاء',
+    subtitle: 'كريم الترطيب بخلاصة السنتيلا (Cica) والبانثينول — ملمس خفيف وراحة فورية لكل أنواع البشرة.',
+    ctaLabel: 'اكتشفي المنتج',
+    targetProductId: 'prod-3',
+    targetCategory: 'Skin Care',
+    theme: 'light',
+    showOverlay: true,
+    isActive: true,
+    order: 0,
+  },
+  {
+    id: 'banner-2',
+    image: '/banners/banner-whitening-cream.jpg',
+    eyebrow: 'ALPHA ARBUTIN 2% & NIACINAMIDE 5%',
+    title: 'لإشراقة صافية وبشرة موحدة اللون',
+    subtitle: 'تركيبة مركزة للتعامل مع آثار الحبوب والبقع الداكنة بلطف وبدون عطور.',
+    ctaLabel: 'اطلبي الآن',
+    targetProductId: 'prod-4',
+    targetCategory: 'Skin Care',
+    theme: 'dark',
+    showOverlay: true,
+    isActive: true,
+    order: 1,
+  },
+  {
+    id: 'banner-3',
+    image: '/banners/banner-body-cream-gift.jpg',
+    eyebrow: 'LIMITED GIFT COLLECTION',
+    title: 'مجموعة Body Cream بأربع روائح فاخرة',
+    subtitle: 'Golden • Pink Candy • Ruby Crush • Creamy Vanilla — هدية مثالية غنية بزبدة الشيا وزهرة اللوتس.',
+    ctaLabel: 'تسوقي العرض',
+    targetProductId: 'prod-1796035514789',
+    targetCategory: 'Offers',
+    theme: 'light',
+    showOverlay: true,
+    isActive: true,
+    order: 2,
+  },
+  {
+    id: 'banner-4',
+    image: '/banners/banner-moisturizing-makeup.jpg',
+    eyebrow: 'PRE-MAKEUP ESSENTIAL',
+    title: 'بشرة مرطبة ومثالية قبل الميكب',
+    subtitle: 'قولي وداعاً لتقشّر البشرة في الشتاء بفضل قوامه الخفيف وسريع الامتصاص.',
+    ctaLabel: 'جربيه قبل الميكب',
+    targetProductId: 'prod-3',
+    targetCategory: 'Skin Care',
+    theme: 'light',
+    showOverlay: true,
+    isActive: true,
+    order: 3,
+  },
+  {
+    id: 'banner-5',
+    image: '/banners/banner-dry-oil-night.jpg',
+    eyebrow: 'EVENING RITUAL • ROSEHIP OIL',
+    title: 'لمسة عناية فاخرة قبل النوم',
+    subtitle: 'Dry Oil متعدد الاستخدام للوجه والجسم والشعر — ترطيب حريري دون أي ملمس دهني.',
+    ctaLabel: 'اطلبيه دلوقتي',
+    targetProductId: 'prod-1795941197901',
+    targetCategory: 'Hair Care',
+    theme: 'dark',
+    showOverlay: true,
+    isActive: true,
+    order: 4,
+  },
+];

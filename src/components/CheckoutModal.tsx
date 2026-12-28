@@ -613,11 +613,6 @@ export default function CheckoutModal() {
               <span>{isSubmitting ? 'جاري تسجيل الطلب...' : 'تأكيد طلب الأوردر الآن (الدفع عند الاستلام)'}</span>
               <Sparkles className="w-4 h-4 text-[#D4AF37]" />
             </button>
-
-            <div className="flex items-center justify-center gap-2 text-slate-500 text-xs">
-              <ShieldCheck className="w-4 h-4 text-emerald-700" />
-              <span>معاينة مجانية للمنتج قبل الدفع مع المندوب وضمان استبدال واسترجاع</span>
-            </div>
           </form>
         )}
 

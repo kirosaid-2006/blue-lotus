@@ -8,9 +8,39 @@ export interface Product {
   stock: number;
   description: string;
   image: string;
+  images?: string[]; // صور إضافية للمنتج (معرض صور)
+  ingredients?: string; // المكونات الفعالة
+  uses?: string; // الاستخدامات / المستخدمات / الفوائد
+  howToUse?: string; // طريقة الاستخدام
+  warnings?: string; // تحذيرات وإرشادات الأمان
   rating: number;
   reviewsCount: number;
   isFeatured?: boolean;
+}
+
+export interface ProductProfileMeta {
+  productId: string;
+  images?: string[];
+  ingredients?: string;
+  uses?: string;
+  howToUse?: string;
+  warnings?: string;
+}
+
+export interface HeroBanner {
+  id: string;
+  image: string; // صورة سطح المكتب / العريضة (أو الصورة الرئيسية)
+  mobileImage?: string; // صورة مخصصة للموبايل (اختياري)
+  eyebrow?: string; // عنوان صغير علوي اختياري
+  title?: string; // العنوان الرئيسي فوق الصورة
+  subtitle?: string; // وصف مختصر
+  ctaLabel?: string; // نص الزر
+  targetProductId?: string; // فتح بروفايل منتج محدد عند الضغط
+  targetCategory?: string; // أو التصفية لتصنيف محدد
+  theme?: 'light' | 'dark'; // لتحديد لون النص فوق الصورة
+  showOverlay?: boolean; // إظهار أو إخفاء النص فوق الصورة (عند رفع إعلان جاهز مكتوب عليه)
+  isActive: boolean;
+  order: number;
 }
 
 export type PromoTargetType = 'all' | 'specific_product';

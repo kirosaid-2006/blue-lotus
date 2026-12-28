@@ -1,9 +1,24 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import Image from 'next/image';
 import { useStore } from '../context/StoreContext';
-import { Product, PromoCode, Order, OrderStatus, SocialPlatform, PromoTargetType, MarketerProductRule } from '../types';
+import {
+  Product,
+  PromoCode,
+  OrderStatus,
+  SocialPlatform,
+  MarketerProductRule,
+} from '../types';
+import {
+  STORE_CATEGORIES,
+  ADMIN_PRODUCT_CATEGORIES,
+  productMatchesCategory,
+  getDisplayCategory,
+  hasActiveDiscount,
+  getDiscountPercent,
+} from '../lib/categories';
+import { compressImageFile } from '../lib/imageUtils';
+import HeroBannersTab from './admin/HeroBannersTab';
 import {
   TrendingUp,
   Package,
@@ -20,7 +35,6 @@ import {
   Search,
   DollarSign,
   Users,
-  ShieldCheck,
   X,
   Lock,
   LogOut,
@@ -38,13 +52,32 @@ import {
   ChevronUp,
   Layers,
   Database,
+  Copy,
+  Image as ImageIcon,
+  Star,
+  FileText,
+  Leaf,
+  Droplets,
+  AlertTriangle,
+  Sparkles,
+  ClipboardCopy,
 } from 'lucide-react';
+
+type AdminTab =
+  | 'orders'
+  | 'products'
+  | 'banners'
+  | 'promos'
+  | 'analytics'
+  | 'shipping'
+  | 'settings';
 
 export default function AdminDashboard() {
   const {
     orders,
     products,
     promoCodes,
+    heroBanners,
     governorates,
     freeShippingThreshold,
     updateOrderStatus,
@@ -62,7 +95,6 @@ export default function AdminDashboard() {
     loginAdmin,
     logoutAdmin,
     changeAdminPassword,
-    clearAllOrders,
     setCurrentView,
     storeSettings,
     updateOfficialWhatsApp,
@@ -73,6 +105,15 @@ export default function AdminDashboard() {
     disconnectSupabase,
   } = useStore();
 
+  // Toast feedback
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => {
+      setToastMsg((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  };
+
   // Supabase Cloud Config Form
   const [supabaseUrlInput, setSupabaseUrlInput] = useState('');
   const [supabaseKeyInput, setSupabaseKeyInput] = useState('');
@@ -81,8 +122,14 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      const storedUrl = localStorage.getItem('blue_lotus_supabase_url') || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-      const storedKey = localStorage.getItem('blue_lotus_supabase_key') || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
+      const storedUrl =
+        localStorage.getItem('blue_lotus_supabase_url') ||
+        process.env.NEXT_PUBLIC_SUPABASE_URL ||
+        '';
+      const storedKey =
+        localStorage.getItem('blue_lotus_supabase_key') ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+        '';
       setSupabaseUrlInput(storedUrl);
       setSupabaseKeyInput(storedKey);
     }
@@ -91,7 +138,10 @@ export default function AdminDashboard() {
   const handleConnectSupabase = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!supabaseUrlInput.trim() || !supabaseKeyInput.trim()) {
-      setSupabaseTestMsg({ success: false, text: 'من فضلك أدخل كل من رابط المشروع (Project URL) ومفتاح الـ Anon Key' });
+      setSupabaseTestMsg({
+        success: false,
+        text: 'من فضلك أدخل كل من رابط المشروع (Project URL) ومفتاح الـ Anon Key',
+      });
       return;
     }
     setIsTestingSupabase(true);
@@ -99,14 +149,17 @@ export default function AdminDashboard() {
     try {
       const ok = await saveSupabaseConfig(supabaseUrlInput, supabaseKeyInput);
       if (ok) {
-        setSupabaseTestMsg({ success: true, text: '✓ تم الاتصال بقاعدة بيانات Supabase بنجاح! التحديث اللحظي مفعّل الآن بين كل الأجهزة.' });
+        setSupabaseTestMsg({
+          success: true,
+          text: '✓ تم الاتصال بقاعدة بيانات Supabase بنجاح! التحديث اللحظي مفعّل الآن بين كل الأجهزة.',
+        });
       } else {
         setSupabaseTestMsg({
           success: false,
-          text: 'تعذر الاتصال بـ Supabase. تأكد من صحة الرابط والمفتاح، وأنك قمت بتشغيل كود الـ SQL (supabase_schema.sql) في الـ SQL Editor لإنشاء الجداول.',
+          text: 'تعذر الاتصال بـ Supabase. تأكد من صحة الرابط والمفتاح وتشغيل schema.sql.',
         });
       }
-    } catch (err) {
+    } catch {
       setSupabaseTestMsg({ success: false, text: 'حدث خطأ أثناء فحص الاتصال.' });
     } finally {
       setIsTestingSupabase(false);
@@ -123,56 +176,53 @@ export default function AdminDashboard() {
   const [newPassword, setNewPassword] = useState('');
   const [pwdChangedSuccess, setPwdChangedSuccess] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<'orders' | 'analytics' | 'products' | 'promos' | 'shipping' | 'settings'>('orders');
+  const [activeTab, setActiveTab] = useState<AdminTab>('orders');
 
   // Orders Filter & Search
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('all');
   const [orderSearchQuery, setOrderSearchQuery] = useState<string>('');
 
+  // Admin Products Filter & Search
+  const [prodCategoryFilter, setProdCategoryFilter] = useState<string>('الكل');
+  const [prodSearchQuery, setProdSearchQuery] = useState<string>('');
+
   // Modals state
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
+  const [productModalTab, setProductModalTab] = useState<'basic' | 'profile'>('basic');
 
   const [isAddPromoOpen, setIsAddPromoOpen] = useState(false);
   const [editingPromo, setEditingPromo] = useState<PromoCode | null>(null);
+  const [copiedFromLabel, setCopiedFromLabel] = useState<string | null>(null);
 
-  // New Product Form State
+  // Product Form State
   const [newProdName, setNewProdName] = useState('');
   const [newProdNameEn, setNewProdNameEn] = useState('');
-  const [newProdCategory, setNewProdCategory] = useState('عطور ملكية');
-  const [newProdPrice, setNewProdPrice] = useState<number>(500);
+  const [newProdCategory, setNewProdCategory] = useState('Skin Care');
+  const [newProdPrice, setNewProdPrice] = useState<number>(150);
   const [newProdOriginalPrice, setNewProdOriginalPrice] = useState<string>('');
   const [newProdStock, setNewProdStock] = useState<number>(20);
-  const [newProdImage, setNewProdImage] = useState('');
+  const [newProdImages, setNewProdImages] = useState<string[]>([]); // gallery[0] = primary cover
+  const [newImageUrlInput, setNewImageUrlInput] = useState('');
+  const [isUploadingProdImg, setIsUploadingProdImg] = useState(false);
   const [newProdDesc, setNewProdDesc] = useState('');
+  const [newProdIngredients, setNewProdIngredients] = useState('');
+  const [newProdUses, setNewProdUses] = useState('');
+  const [newProdHowToUse, setNewProdHowToUse] = useState('');
+  const [newProdWarnings, setNewProdWarnings] = useState('');
 
-  // New Promo Code Form State
+  // Promo Code / Marketer Form State
   const [newCodeStr, setNewCodeStr] = useState('');
   const [newCodeMarketer, setNewCodeMarketer] = useState('');
   const [newCodePhone, setNewCodePhone] = useState('');
-  const [newCodeType, setNewCodeType] = useState<'percentage' | 'fixed'>('percentage');
-  const [newCodeValue, setNewCodeValue] = useState<number>(10);
-  const [newCodeTargetType, setNewCodeTargetType] = useState<PromoTargetType>('all');
-  const [newCodeTargetProdId, setNewCodeTargetProdId] = useState<string>('');
   const [newCodeMaxUses, setNewCodeMaxUses] = useState<number>(50);
   const [newCodeExpiry, setNewCodeExpiry] = useState<string>('2027-12-31');
-  const [newCodeCommType, setNewCodeCommType] = useState<'percentage' | 'fixed'>('percentage');
-  const [newCodeCommValue, setNewCodeCommValue] = useState<number>(15);
-
-  // Marketer Product Rules & Quick Fill State
   const [newCodeProductRules, setNewCodeProductRules] = useState<MarketerProductRule[]>([]);
   const [quickCustomerDiscountType, setQuickCustomerDiscountType] = useState<'percentage' | 'fixed'>('percentage');
   const [quickCustomerDiscountValue, setQuickCustomerDiscountValue] = useState<number>(10);
   const [quickMarketerCommissionType, setQuickMarketerCommissionType] = useState<'percentage' | 'fixed'>('percentage');
   const [quickMarketerCommissionValue, setQuickMarketerCommissionValue] = useState<number>(15);
   const [expandedPromoIds, setExpandedPromoIds] = useState<Record<string, boolean>>({});
-
-  const toggleExpandPromo = (id: string) => {
-    setExpandedPromoIds((prev) => ({
-      ...prev,
-      [id]: !prev[id],
-    }));
-  };
 
   // Store Settings State (WhatsApp & Social Links)
   const [tempWhatsApp, setTempWhatsApp] = useState<string>(storeSettings?.officialWhatsApp || '');
@@ -192,9 +242,8 @@ export default function AdminDashboard() {
     if (!tempWhatsApp.trim()) return;
     updateOfficialWhatsApp(tempWhatsApp.trim());
     setWhatsAppSavedSuccess(true);
-    setTimeout(() => {
-      setWhatsAppSavedSuccess(false);
-    }, 3500);
+    showToast('✓ تم حفظ رقم الواتساب الرسمي');
+    setTimeout(() => setWhatsAppSavedSuccess(false), 3500);
   };
 
   const handleAddSocial = (e: React.FormEvent) => {
@@ -210,6 +259,7 @@ export default function AdminDashboard() {
     }
     addSocialLink({ platform: newSocialPlatform, url: trimmed });
     setNewSocialUrl('');
+    showToast('✓ تم إضافة رابط المنصة');
   };
 
   const platformDisplayNames: Record<SocialPlatform, string> = {
@@ -223,7 +273,6 @@ export default function AdminDashboard() {
     x: 'منصة X (تويتر)',
   };
 
-  // Handle Login
   const handleLoginSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
@@ -235,27 +284,29 @@ export default function AdminDashboard() {
     }
   };
 
-  // If NOT logged in, show Password Protected Screen
+  // ==================== PASSWORD PROTECTED LOGIN ====================
   if (!isAdminLoggedIn) {
     return (
-      <div className="min-h-[75vh] flex items-center justify-center px-4 py-16 bg-[#040810]">
-        <div className="w-full max-w-md p-8 rounded-3xl bg-gradient-to-b from-[#0c1a2e] to-[#060e1a] border border-amber-500/40 shadow-2xl space-y-6 text-center">
-          
-          <div className="w-16 h-16 mx-auto rounded-full bg-amber-500/10 border border-amber-500/30 flex items-center justify-center text-amber-400 shadow-[0_0_20px_rgba(212,175,55,0.2)]">
-            <Lock className="w-8 h-8" />
+      <div className="min-h-[75vh] flex items-center justify-center px-4 py-14 bg-[#FBF9F5]">
+        <div className="w-full max-w-md p-7 sm:p-8 rounded-3xl bg-white border border-[#0D2B55]/12 shadow-[0_20px_50px_rgba(13,43,85,0.08)] space-y-6 text-center">
+          <div className="w-16 h-16 mx-auto rounded-full bg-[#0D2B55] flex items-center justify-center text-[#D4AF37] shadow-lg ring-4 ring-[#D4AF37]/20">
+            <Lock className="w-7 h-7" />
           </div>
 
           <div className="space-y-1">
-            <h2 className="text-xl font-black text-white">لوحة تحكم الإدارة</h2>
-            <p className="text-xs text-slate-400">
-              هذه الصفحة مخصصة لمالك المتجر فقط، أدخل كلمة المرور للدخول
+            <span dir="ltr" className="font-serif text-sm tracking-[0.2em] text-[#0D2B55]/60 uppercase inline-block">
+              Blue Lotus Admin
+            </span>
+            <h2 className="text-xl font-bold text-[#0D2B55]">لوحة تحكم الإدارة</h2>
+            <p className="text-xs text-slate-500">
+              مخصصة لمالك المتجر فقط — أدخل كلمة المرور للدخول
             </p>
           </div>
 
           <form onSubmit={handleLoginSubmit} className="space-y-4">
             {loginError && (
-              <div className="p-3 rounded-xl bg-red-950/80 border border-red-500/40 text-red-300 text-xs flex items-center gap-2 text-right">
-                <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2 text-right font-medium">
+                <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
                 <span>{loginError}</span>
               </div>
             )}
@@ -267,12 +318,12 @@ export default function AdminDashboard() {
                 placeholder="أدخل كلمة المرور..."
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl bg-[#050b14] border border-amber-500/30 text-white placeholder-slate-500 text-sm text-center font-mono focus:border-amber-400 focus:outline-none"
+                className="w-full px-4 py-3 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] placeholder-slate-400 text-sm text-center font-mono focus:border-[#D4AF37] focus:outline-none"
               />
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute left-3 top-3 text-slate-400 hover:text-white"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-[#0D2B55] cursor-pointer"
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
@@ -280,38 +331,35 @@ export default function AdminDashboard() {
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-sm shadow-md hover:brightness-110 transition-all cursor-pointer"
+              className="w-full py-3.5 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-bold text-sm shadow-md transition-all cursor-pointer"
             >
-              دخول لوحة الأدمن
+              دخول لوحة الإدارة
             </button>
           </form>
 
-          <div className="pt-2 border-t border-amber-500/15 flex items-center justify-center text-xs text-slate-500">
+          <div className="pt-3 border-t border-[#0D2B55]/8">
             <button
+              type="button"
               onClick={() => setCurrentView('store')}
-              className="text-slate-400 hover:text-amber-300 underline font-bold"
+              className="text-xs text-[#0D2B55]/70 hover:text-[#0D2B55] underline font-semibold cursor-pointer"
             >
               العودة للمتجر
             </button>
           </div>
-
         </div>
       </div>
     );
   }
 
-  // Stats Calculations
+  // ==================== STATS & FILTERS ====================
   const totalSales = orders.reduce((sum, o) => (o.status !== 'cancelled' ? sum + o.total : sum), 0);
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
   const deliveredOrdersCount = orders.filter((o) => o.status === 'delivered').length;
-  const totalCommissionsOwed = orders.reduce((sum, o) => {
-    if (o.status !== 'cancelled' && o.marketerCommission) {
-      return sum + o.marketerCommission;
-    }
-    return sum;
-  }, 0);
+  const totalCommissionsOwed = orders.reduce(
+    (sum, o) => (o.status !== 'cancelled' && o.marketerCommission ? sum + o.marketerCommission : sum),
+    0
+  );
 
-  // Filtered Orders
   const filteredOrders = orders.filter((o) => {
     const matchesStatus = orderStatusFilter === 'all' || o.status === orderStatusFilter;
     const q = orderSearchQuery.toLowerCase().trim();
@@ -325,172 +373,153 @@ export default function AdminDashboard() {
     return matchesStatus && matchesSearch;
   });
 
-  // Handle Add Product Submit
-  const handleSaveProduct = (e: React.FormEvent) => {
-    e.preventDefault();
-    const parsedPrice = Number(newProdPrice);
-    const parsedOrig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
-    const validOriginalPrice = parsedOrig > parsedPrice ? parsedOrig : undefined;
+  const filteredAdminProducts = products.filter((p) => {
+    const matchesCat = productMatchesCategory(p, prodCategoryFilter);
+    const q = prodSearchQuery.toLowerCase().trim();
+    const matchesSearch =
+      !q ||
+      p.name.toLowerCase().includes(q) ||
+      (p.nameEn && p.nameEn.toLowerCase().includes(q)) ||
+      (p.category && p.category.toLowerCase().includes(q));
+    return matchesCat && matchesSearch;
+  });
 
-    if (editingProduct) {
-      updateProduct(editingProduct.id, {
-        name: newProdName,
-        nameEn: newProdNameEn,
-        category: newProdCategory,
-        price: parsedPrice,
-        originalPrice: validOriginalPrice,
-        stock: Number(newProdStock),
-        image: newProdImage || editingProduct.image,
-        description: newProdDesc,
-      });
-      setEditingProduct(null);
-    } else {
-      addProduct({
-        name: newProdName,
-        nameEn: newProdNameEn,
-        category: newProdCategory,
-        price: parsedPrice,
-        originalPrice: validOriginalPrice,
-        stock: Number(newProdStock),
-        image: newProdImage || 'https://images.unsplash.com/photo-1592945403244-b3fbafd7f539?auto=format&fit=crop&w=800&q=80',
-        description: newProdDesc,
-        rating: 5.0,
-        reviewsCount: 1,
-        isFeatured: true,
-      });
-    }
-    setIsAddProductOpen(false);
-    resetProductForm();
-  };
-
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      const img = new window.Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const maxDim = 800;
-        let width = img.width;
-        let height = img.height;
-
-        if (width > height) {
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-        } else {
-          if (height > maxDim) {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, width, height);
-          const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.85);
-          setNewProdImage(compressedDataUrl);
-        }
-      };
-      img.src = event.target?.result as string;
-    };
-    reader.readAsDataURL(file);
+  // ==================== PRODUCT HANDLERS ====================
+  const resetProductForm = () => {
+    setNewProdName('');
+    setNewProdNameEn('');
+    setNewProdCategory('Skin Care');
+    setNewProdPrice(150);
+    setNewProdOriginalPrice('');
+    setNewProdStock(20);
+    setNewProdImages([]);
+    setNewImageUrlInput('');
+    setNewProdDesc('');
+    setNewProdIngredients('');
+    setNewProdUses('');
+    setNewProdHowToUse('');
+    setNewProdWarnings('');
+    setEditingProduct(null);
+    setProductModalTab('basic');
   };
 
   const openEditProduct = (prod: Product) => {
     setEditingProduct(prod);
     setNewProdName(prod.name);
-    setNewProdNameEn(prod.nameEn);
-    setNewProdCategory(prod.category);
+    setNewProdNameEn(prod.nameEn || '');
+    const normalizedCat = getDisplayCategory(prod);
+    setNewProdCategory(
+      ADMIN_PRODUCT_CATEGORIES.some((c) => c.value === normalizedCat)
+        ? normalizedCat
+        : 'Skin Care'
+    );
     setNewProdPrice(prod.price);
     setNewProdOriginalPrice(
       prod.originalPrice && prod.originalPrice > prod.price ? String(prod.originalPrice) : ''
     );
     setNewProdStock(prod.stock);
-    setNewProdImage(prod.image);
-    setNewProdDesc(prod.description);
+    const mergedGallery = Array.from(
+      new Set(
+        [prod.image, ...(Array.isArray(prod.images) ? prod.images : [])].filter((u) =>
+          Boolean(u && u.trim())
+        )
+      )
+    );
+    setNewProdImages(mergedGallery);
+    setNewImageUrlInput('');
+    setNewProdDesc(prod.description || '');
+    setNewProdIngredients(prod.ingredients || '');
+    setNewProdUses(prod.uses || '');
+    setNewProdHowToUse(prod.howToUse || '');
+    setNewProdWarnings(prod.warnings || '');
+    setProductModalTab('basic');
     setIsAddProductOpen(true);
   };
 
-  const resetProductForm = () => {
-    setNewProdName('');
-    setNewProdNameEn('');
-    setNewProdCategory('عطور ملكية');
-    setNewProdPrice(500);
-    setNewProdOriginalPrice('');
-    setNewProdStock(20);
-    setNewProdImage('');
-    setNewProdDesc('');
-    setEditingProduct(null);
+  const handleProductImagesUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (files.length === 0) return;
+    setIsUploadingProdImg(true);
+    try {
+      const compressed = await Promise.all(
+        files.map((file) => compressImageFile(file, 850, 0.82))
+      );
+      setNewProdImages((prev) => [...prev, ...compressed]);
+      showToast(`✓ تمت إضافة ${compressed.length} صورة للمنتج`);
+    } catch {
+      showToast('تعذر قراءة إحدى الصور');
+    } finally {
+      setIsUploadingProdImg(false);
+      e.target.value = '';
+    }
   };
 
-  // Handle Add / Edit Promo Code Submit
-  const handleSavePromoCode = (e: React.FormEvent) => {
+  const handleAddImageUrl = () => {
+    const url = newImageUrlInput.trim();
+    if (!url) return;
+    setNewProdImages((prev) => [...prev, url]);
+    setNewImageUrlInput('');
+  };
+
+  const handleMakeCoverImage = (idx: number) => {
+    setNewProdImages((prev) => {
+      if (idx <= 0 || idx >= prev.length) return prev;
+      const picked = prev[idx];
+      return [picked, ...prev.filter((_, i) => i !== idx)];
+    });
+  };
+
+  const handleRemoveProductImage = (idx: number) => {
+    setNewProdImages((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSaveProduct = (e: React.FormEvent) => {
     e.preventDefault();
-    const targetProd = products.find((p) => p.id === newCodeTargetProdId);
-    const targetData = {
-      targetType: newCodeTargetType,
-      targetProductId: newCodeTargetType === 'specific_product' ? newCodeTargetProdId : undefined,
-      targetProductName: newCodeTargetType === 'specific_product' && targetProd ? targetProd.name : undefined,
+    const parsedPrice = Number(newProdPrice);
+    const parsedOrig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
+    const validOriginalPrice = parsedOrig > parsedPrice ? parsedOrig : undefined;
+    const primaryImage =
+      newProdImages[0] ||
+      editingProduct?.image ||
+      'https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&w=800&q=80';
+    const allImages = newProdImages.length > 0 ? newProdImages : [primaryImage];
+
+    const payload = {
+      name: newProdName.trim(),
+      nameEn: newProdNameEn.trim(),
+      category: newProdCategory,
+      price: parsedPrice,
+      originalPrice: validOriginalPrice,
+      stock: Number(newProdStock),
+      image: primaryImage,
+      images: allImages,
+      description: newProdDesc.trim(),
+      ingredients: newProdIngredients.trim(),
+      uses: newProdUses.trim(),
+      howToUse: newProdHowToUse.trim(),
+      warnings: newProdWarnings.trim(),
     };
 
-    if (editingPromo) {
-      updatePromoCode(editingPromo.id, {
-        code: newCodeStr,
-        marketerName: newCodeMarketer,
-        marketerPhone: newCodePhone,
-        discountType: newCodeType,
-        discountValue: Number(newCodeValue),
-        ...targetData,
-        productRules: newCodeProductRules,
-        maxUses: Number(newCodeMaxUses),
-        expiryDate: newCodeExpiry,
-        commissionType: newCodeCommType,
-        commissionValue: Number(newCodeCommValue),
-      });
-      setEditingPromo(null);
+    if (editingProduct) {
+      updateProduct(editingProduct.id, payload);
+      showToast('✓ تم تحديث المنتج وبروفايله سحابياً');
     } else {
-      addPromoCode({
-        code: newCodeStr,
-        marketerName: newCodeMarketer,
-        marketerPhone: newCodePhone,
-        discountType: newCodeType,
-        discountValue: Number(newCodeValue),
-        ...targetData,
-        productRules: newCodeProductRules,
-        maxUses: Number(newCodeMaxUses),
-        expiryDate: newCodeExpiry,
-        commissionType: newCodeCommType,
-        commissionValue: Number(newCodeCommValue),
-        isActive: true,
+      addProduct({
+        ...payload,
+        rating: 5.0,
+        reviewsCount: 1,
+        isFeatured: true,
       });
+      showToast('✓ تم إضافة المنتج الجديد للمتجر');
     }
-    setIsAddPromoOpen(false);
-    resetPromoForm();
+    setIsAddProductOpen(false);
+    resetProductForm();
   };
 
-  const openEditPromo = (promo: PromoCode) => {
-    setEditingPromo(promo);
-    setNewCodeStr(promo.code);
-    setNewCodeMarketer(promo.marketerName);
-    setNewCodePhone(promo.marketerPhone);
-    setNewCodeType(promo.discountType);
-    setNewCodeValue(promo.discountValue);
-    setNewCodeTargetType(promo.targetType || 'all');
-    setNewCodeTargetProdId(promo.targetProductId || (products[0]?.id || ''));
-    setNewCodeMaxUses(promo.maxUses);
-    setNewCodeExpiry(promo.expiryDate);
-    setNewCodeCommType(promo.commissionType);
-    setNewCodeCommValue(promo.commissionValue);
-
-    // Merge existing product rules with all current products
-    const existingRules = promo.productRules || [];
-    const mergedRules: MarketerProductRule[] = products.map((p) => {
+  // ==================== PROMO / SALES PROFILE HANDLERS ====================
+  const buildMergedRulesFromSource = (source?: PromoCode): MarketerProductRule[] => {
+    const existingRules = source?.productRules || [];
+    return products.map((p) => {
       const match = existingRules.find((r) => r.productId === p.id);
       if (match) {
         return {
@@ -503,42 +532,132 @@ export default function AdminDashboard() {
         productId: p.id,
         productName: p.name,
         productPrice: p.price,
-        discountType: promo.discountType || 'percentage',
-        discountValue: promo.discountValue || 10,
-        commissionType: promo.commissionType || 'percentage',
-        commissionValue: promo.commissionValue || 15,
+        discountType: source?.discountType || 'percentage',
+        discountValue: source?.discountValue ?? 10,
+        commissionType: source?.commissionType || 'percentage',
+        commissionValue: source?.commissionValue ?? 15,
         isEnabled: true,
       };
     });
-    setNewCodeProductRules(mergedRules);
-    setIsAddPromoOpen(true);
   };
 
   const resetPromoForm = () => {
     setNewCodeStr('');
     setNewCodeMarketer('');
     setNewCodePhone('');
-    setNewCodeType('percentage');
-    setNewCodeValue(10);
-    setNewCodeTargetType('all');
-    setNewCodeTargetProdId(products[0]?.id || '');
     setNewCodeMaxUses(50);
     setNewCodeExpiry('2027-12-31');
-    setNewCodeCommType('percentage');
-    setNewCodeCommValue(15);
     setEditingPromo(null);
+    setCopiedFromLabel(null);
+    setNewCodeProductRules(buildMergedRulesFromSource());
+  };
 
-    const initialRules: MarketerProductRule[] = products.map((p) => ({
-      productId: p.id,
-      productName: p.name,
-      productPrice: p.price,
-      discountType: 'percentage',
-      discountValue: 10,
-      commissionType: 'percentage',
-      commissionValue: 15,
-      isEnabled: true,
-    }));
-    setNewCodeProductRules(initialRules);
+  const openEditPromo = (promo: PromoCode) => {
+    setEditingPromo(promo);
+    setCopiedFromLabel(null);
+    setNewCodeStr(promo.code);
+    setNewCodeMarketer(promo.marketerName);
+    setNewCodePhone(promo.marketerPhone);
+    setNewCodeMaxUses(promo.maxUses);
+    setNewCodeExpiry(promo.expiryDate);
+    setNewCodeProductRules(buildMergedRulesFromSource(promo));
+    setIsAddPromoOpen(true);
+  };
+
+  // COPY ENTIRE SALES PROFILE (discounts + commissions matrix) for a new rep!
+  const openCopyPromoToNewRep = (sourcePromo: PromoCode) => {
+    setEditingPromo(null);
+    setNewCodeStr('');
+    setNewCodeMarketer('');
+    setNewCodePhone('');
+    setNewCodeMaxUses(sourcePromo.maxUses || 50);
+    setNewCodeExpiry(sourcePromo.expiryDate || '2027-12-31');
+    setNewCodeProductRules(buildMergedRulesFromSource(sourcePromo));
+    setCopiedFromLabel(`${sourcePromo.marketerName} (${sourcePromo.code})`);
+    setIsAddPromoOpen(true);
+  };
+
+  const handleCopyRulesFromDropdown = (sourceId: string) => {
+    const src = promoCodes.find((c) => c.id === sourceId);
+    if (!src) return;
+    setNewCodeProductRules(buildMergedRulesFromSource(src));
+    setNewCodeMaxUses(src.maxUses || 50);
+    setNewCodeExpiry(src.expiryDate || '2027-12-31');
+    setCopiedFromLabel(`${src.marketerName} (${src.code})`);
+    showToast(`✓ تم نسخ جدول الخصومات والعمولات من ${src.marketerName}`);
+  };
+
+  const handleCopyMarketerSheetText = async (code: PromoCode) => {
+    const rules =
+      code.productRules && code.productRules.length > 0
+        ? code.productRules
+        : buildMergedRulesFromSource(code);
+
+    const lines = rules
+      .filter((r) => r.isEnabled)
+      .map((r) => {
+        const discText = `${r.discountValue}${r.discountType === 'percentage' ? '%' : ' ج.م'}`;
+        const commText = `${r.commissionValue}${r.commissionType === 'percentage' ? '%' : ' ج.م'}`;
+        const discAmount =
+          r.discountType === 'percentage'
+            ? Math.round((r.productPrice * r.discountValue) / 100)
+            : r.discountValue;
+        const finalPrice = Math.max(0, r.productPrice - discAmount);
+        return `• ${r.productName}\n  السعر: ${r.productPrice} ج.م | خصم العميل: ${discText} (بعد الخصم: ${finalPrice} ج.م) | عمولتك: ${commText}`;
+      })
+      .join('\n\n');
+
+    const text = `قائمة أسعار وعمولات Blue Lotus Skincare\nالكود: ${code.code}\nالاسم: ${code.marketerName}\nصالح حتى: ${code.expiryDate}\n\n${lines}`;
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('✓ تم نسخ كشف الخصومات والعمولات للحافظة!');
+    } catch {
+      showToast('تعذر النسخ التلقائي — تأكد من صلاحية المتصفح');
+    }
+  };
+
+  const handleSavePromoCode = (e: React.FormEvent) => {
+    e.preventDefault();
+    const firstEnabled = newCodeProductRules.find((r) => r.isEnabled);
+    const defaultDiscType = firstEnabled?.discountType || 'percentage';
+    const defaultDiscVal = firstEnabled?.discountValue ?? 10;
+    const defaultCommType = firstEnabled?.commissionType || 'percentage';
+    const defaultCommVal = firstEnabled?.commissionValue ?? 15;
+
+    if (editingPromo) {
+      updatePromoCode(editingPromo.id, {
+        code: newCodeStr,
+        marketerName: newCodeMarketer,
+        marketerPhone: newCodePhone,
+        discountType: defaultDiscType,
+        discountValue: defaultDiscVal,
+        targetType: 'all',
+        productRules: newCodeProductRules,
+        maxUses: Number(newCodeMaxUses),
+        expiryDate: newCodeExpiry,
+        commissionType: defaultCommType,
+        commissionValue: defaultCommVal,
+      });
+      showToast('✓ تم تحديث بروفايل المندوب وجدول المنتجات');
+    } else {
+      addPromoCode({
+        code: newCodeStr,
+        marketerName: newCodeMarketer,
+        marketerPhone: newCodePhone,
+        discountType: defaultDiscType,
+        discountValue: defaultDiscVal,
+        targetType: 'all',
+        productRules: newCodeProductRules,
+        maxUses: Number(newCodeMaxUses),
+        expiryDate: newCodeExpiry,
+        commissionType: defaultCommType,
+        commissionValue: defaultCommVal,
+        isActive: true,
+      });
+      showToast('✓ تم إضافة المندوب الجديد بالكود وجدول النسب');
+    }
+    setIsAddPromoOpen(false);
+    resetPromoForm();
   };
 
   const handleApplyQuickRulesToAll = () => {
@@ -552,6 +671,7 @@ export default function AdminDashboard() {
         isEnabled: true,
       }))
     );
+    showToast('✓ تم تطبيق النسب الموحدة على كل المنتجات');
   };
 
   const handleUpdateProductRule = (
@@ -563,97 +683,83 @@ export default function AdminDashboard() {
     );
   };
 
-  // Status Badge Helper
-  const getStatusBadge = (status: OrderStatus) => {
-    switch (status) {
-      case 'pending':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs font-bold flex items-center gap-1">
-            <Clock className="w-3 h-3" />
-            جديد (بانتظار التأكيد)
-          </span>
-        );
-      case 'confirmed':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-blue-500/20 text-blue-300 border border-blue-500/40 text-xs font-bold flex items-center gap-1">
-            <CheckCircle className="w-3 h-3" />
-            تم التأكيد
-          </span>
-        );
-      case 'preparing':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40 text-xs font-bold flex items-center gap-1">
-            <Package className="w-3 h-3" />
-            قيد التجهيز
-          </span>
-        );
-      case 'shipping':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 text-xs font-bold flex items-center gap-1">
-            <Truck className="w-3 h-3" />
-            في الطريق مع المندوب
-          </span>
-        );
-      case 'delivered':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-xs font-bold flex items-center gap-1">
-            <CheckCircle className="w-3 h-3" />
-            تم التسليم بنجاح
-          </span>
-        );
-      case 'cancelled':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-red-500/20 text-red-300 border border-red-500/40 text-xs font-bold">
-            ملغي
-          </span>
-        );
-      case 'returned':
-        return (
-          <span className="px-2.5 py-1 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40 text-xs font-bold">
-            مرتجع
-          </span>
-        );
-      default:
-        return null;
-    }
+  const toggleExpandPromo = (id: string) => {
+    setExpandedPromoIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const getStatusBadge = (status: OrderStatus) => {
+    const map: Record<OrderStatus, { label: string; cls: string }> = {
+      pending: { label: 'جديد (انتظار التأكيد)', cls: 'bg-amber-50 text-amber-800 border-amber-200' },
+      confirmed: { label: 'تم التأكيد', cls: 'bg-blue-50 text-blue-800 border-blue-200' },
+      preparing: { label: 'قيد التجهيز', cls: 'bg-purple-50 text-purple-800 border-purple-200' },
+      shipping: { label: 'في الطريق', cls: 'bg-cyan-50 text-cyan-800 border-cyan-200' },
+      delivered: { label: 'تم التسليم', cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+      cancelled: { label: 'ملغي', cls: 'bg-red-50 text-red-700 border-red-200' },
+      returned: { label: 'مرتجع', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+    };
+    const item = map[status];
+    return (
+      <span className={`px-2.5 py-0.5 rounded-full border text-[11px] font-bold inline-flex items-center gap-1 ${item.cls}`}>
+        {item.label}
+      </span>
+    );
+  };
+
+  const tabs: { id: AdminTab; label: string; icon: React.ReactNode; badge?: number; alert?: boolean }[] = [
+    { id: 'orders', label: 'الطلبات', icon: <ShoppingBag className="w-4 h-4" />, badge: orders.length, alert: pendingOrdersCount > 0 },
+    { id: 'products', label: 'المنتجات', icon: <Package className="w-4 h-4" />, badge: products.length },
+    { id: 'banners', label: 'صور الهيرو', icon: <ImageIcon className="w-4 h-4" />, badge: heroBanners.length },
+    { id: 'promos', label: 'السيلز والأكواد', icon: <Tag className="w-4 h-4" />, badge: promoCodes.length },
+    { id: 'analytics', label: 'الإحصائيات', icon: <TrendingUp className="w-4 h-4" /> },
+    { id: 'shipping', label: 'الشحن', icon: <Truck className="w-4 h-4" /> },
+    { id: 'settings', label: 'الإعدادات', icon: <Share2 className="w-4 h-4" /> },
+  ];
+
   return (
-    <div className="min-h-screen bg-[#040810] text-slate-100 pb-20">
-      
-      {/* Top Banner */}
-      <div className="bg-[#091526] border-b border-amber-500/20 py-4 px-4 sm:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+    <div className="min-h-screen bg-[#FBF9F5] text-[#0D2B55] pb-20">
+      {/* Floating Toast */}
+      {toastMsg && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[70] px-5 py-2.5 rounded-full bg-[#0D2B55] text-[#D4AF37] text-xs font-bold shadow-2xl border border-[#D4AF37]/40 whitespace-nowrap animate-modal-in">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* Top Admin Header Bar */}
+      <div className="bg-white border-b border-[#0D2B55]/10 py-3.5 sm:py-5 px-3 sm:px-8">
+        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h1 className="text-xl sm:text-2xl font-black bg-gradient-to-r from-amber-200 via-amber-400 to-yellow-500 bg-clip-text text-transparent">
-              لوحة تحكم المتجر (الأدمن)
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="text-[11px] font-semibold text-emerald-700">
+                {isCloudConnected ? 'متصل سحابياً بـ Supabase' : 'تخزين محلي'}
+              </span>
+            </div>
+            <h1 className="text-lg sm:text-2xl font-bold text-[#0D2B55] mt-0.5">
+              لوحة تحكم Blue Lotus
             </h1>
-            <p className="text-xs text-slate-400 mt-0.5">
-              متابعة الطلبات، تأكيد الواتساب، إدارة المنتجات والمسوقين
-            </p>
           </div>
 
-          {/* Quick Metrics Bar & Controls */}
-          <div className="flex items-center gap-2 sm:gap-3 text-xs">
-            <div className="px-3 py-1.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 flex items-center gap-2">
-              <span className="font-bold">أوردرات جديدة:</span>
-              <span className="font-mono font-black text-amber-400 px-1.5 py-0.5 rounded-full bg-amber-500/20">
+          <div className="flex items-center gap-2 text-xs flex-wrap">
+            <div className="px-3 py-1.5 rounded-full bg-[#EEF3FA] border border-[#0D2B55]/10 text-[#0D2B55] flex items-center gap-1.5 font-semibold">
+              <span>أوردرات جديدة:</span>
+              <span className="font-bold bg-[#0D2B55] text-[#D4AF37] px-2 py-0.5 rounded-full text-[11px]">
                 {pendingOrdersCount}
               </span>
             </div>
 
             <button
+              type="button"
               onClick={() => setIsChangePwdOpen(true)}
-              className="px-3 py-1.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white border border-slate-700 flex items-center gap-1 font-bold"
-              title="تغيير كلمة المرور"
+              className="px-3 py-1.5 rounded-full bg-[#F8F5EE] hover:bg-[#E6F0FF] text-[#0D2B55] border border-[#0D2B55]/12 flex items-center gap-1 font-semibold cursor-pointer"
             >
-              <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+              <KeyRound className="w-3.5 h-3.5 text-[#D4AF37]" />
               <span>الباسورد</span>
             </button>
 
             <button
+              type="button"
               onClick={logoutAdmin}
-              className="px-3 py-1.5 rounded-xl bg-red-950/80 text-red-300 hover:bg-red-900 border border-red-500/40 flex items-center gap-1 font-bold"
+              className="px-3 py-1.5 rounded-full bg-red-50 hover:bg-red-600 text-red-600 hover:text-white border border-red-200 flex items-center gap-1 font-semibold cursor-pointer transition-colors"
             >
               <LogOut className="w-3.5 h-3.5" />
               <span>خروج</span>
@@ -663,278 +769,209 @@ export default function AdminDashboard() {
       </div>
 
       {/* Navigation Tabs */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 mt-6">
-        <div className="flex items-center gap-2 overflow-x-auto pb-2 border-b border-amber-500/20">
-          
-          <button
-            onClick={() => setActiveTab('orders')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'orders'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <ShoppingBag className="w-4 h-4" />
-            <span>الطلبات ({orders.length})</span>
-            {pendingOrdersCount > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[10px] font-black animate-pulse">
-                {pendingOrdersCount}
-              </span>
-            )}
-          </button>
-
-          <button
-            onClick={() => setActiveTab('analytics')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'analytics'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <TrendingUp className="w-4 h-4" />
-            <span>الإحصائيات والأرباح</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('products')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'products'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>المنتجات والمخزون ({products.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('promos')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'promos'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <Tag className="w-4 h-4" />
-            <span>البرومو كود والمسوقين ({promoCodes.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('shipping')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'shipping'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <Truck className="w-4 h-4" />
-            <span>أسعار الشحن للمحافظات</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('settings')}
-            className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-2 transition-all shrink-0 cursor-pointer ${
-              activeTab === 'settings'
-                ? 'bg-amber-400 text-slate-950 shadow-md font-black'
-                : 'bg-[#0a182b] text-slate-300 hover:text-white border border-amber-500/20'
-            }`}
-          >
-            <Share2 className="w-4 h-4" />
-            <span>التواصل والسوشيال ميديا</span>
-          </button>
-
+      <div className="sticky top-[88px] sm:top-[102px] z-30 bg-[#FBF9F5]/95 backdrop-blur-md border-b border-[#0D2B55]/10">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar md:flex-wrap">
+          {tabs.map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveTab(tab.id)}
+              className={`px-3 sm:px-3.5 py-2 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all shrink-0 cursor-pointer whitespace-nowrap ${
+                activeTab === tab.id
+                  ? 'bg-[#0D2B55] text-white shadow-sm'
+                  : 'bg-white text-[#0D2B55]/75 hover:text-[#0D2B55] border border-[#0D2B55]/10 hover:border-[#D4AF37]/60'
+              }`}
+            >
+              <span className={activeTab === tab.id ? 'text-[#D4AF37]' : ''}>{tab.icon}</span>
+              <span>{tab.label}</span>
+              {typeof tab.badge === 'number' && (
+                <span
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold leading-none ${
+                    tab.alert
+                      ? 'bg-red-500 text-white animate-pulse'
+                      : activeTab === tab.id
+                      ? 'bg-white/15 text-[#D4AF37]'
+                      : 'bg-[#EEF3FA] text-[#0D2B55]'
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Main Tab Content */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-8 mt-6">
-        
-        {/* TAB 1: ORDERS */}
+      {/* Main Content */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-8 mt-5 sm:mt-7">
+        {/* ==================== TAB 1: ORDERS ==================== */}
         {activeTab === 'orders' && (
-          <div className="space-y-6">
-            
-            {/* Filter & Search Bar */}
-            <div className="p-4 rounded-2xl bg-[#091526]/80 border border-amber-500/20 flex flex-col md:flex-row items-center justify-between gap-4">
-              
-              {/* Search */}
+          <div className="space-y-4">
+            <div className="p-3.5 sm:p-4 rounded-2xl bg-white border border-[#0D2B55]/10 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 shadow-sm">
               <div className="relative w-full md:w-80">
                 <input
                   type="text"
-                  placeholder="بحث برقم الطلب، اسم العميل، الهاتف، المحافظة..."
+                  placeholder="بحث برقم الطلب، الاسم، الموبايل، المحافظة..."
                   value={orderSearchQuery}
                   onChange={(e) => setOrderSearchQuery(e.target.value)}
-                  className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-xs sm:text-sm text-white placeholder-slate-500 focus:border-amber-400 focus:outline-none"
+                  className="w-full pl-4 pr-10 py-2.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-xs text-[#0D2B55] placeholder-slate-400 focus:border-[#D4AF37] focus:outline-none"
                 />
-                <Search className="w-4 h-4 text-amber-400/60 absolute right-3 top-3" />
+                <Search className="w-4 h-4 text-[#0D2B55]/50 absolute right-3 top-1/2 -translate-y-1/2" />
               </div>
 
-              {/* Status Filter Buttons */}
-              <div className="flex items-center gap-1.5 overflow-x-auto w-full md:w-auto pb-1">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
                 {[
                   { id: 'all', label: 'الكل' },
-                  { id: 'pending', label: 'قيد الانتظار' },
-                  { id: 'confirmed', label: 'تم التأكيد' },
-                  { id: 'preparing', label: 'قيد التجهيز' },
-                  { id: 'shipping', label: 'في الطريق' },
+                  { id: 'pending', label: 'انتظار' },
+                  { id: 'confirmed', label: 'مؤكد' },
+                  { id: 'preparing', label: 'تجهيز' },
+                  { id: 'shipping', label: 'شحن' },
                   { id: 'delivered', label: 'تم التسليم' },
                   { id: 'cancelled', label: 'ملغي' },
                 ].map((st) => (
                   <button
                     key={st.id}
+                    type="button"
                     onClick={() => setOrderStatusFilter(st.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold shrink-0 cursor-pointer transition-all ${
                       orderStatusFilter === st.id
-                        ? 'bg-amber-500/20 text-amber-300 border border-amber-400/80'
-                        : 'bg-slate-800/40 text-slate-400 hover:text-white'
+                        ? 'bg-[#0D2B55] text-[#D4AF37]'
+                        : 'bg-[#F8F5EE] text-[#0D2B55]/75 hover:bg-[#E6F0FF]'
                     }`}
                   >
                     {st.label}
                   </button>
                 ))}
               </div>
-
             </div>
 
-            {/* Orders List */}
             {filteredOrders.length === 0 ? (
-              <div className="text-center py-16 bg-[#091526]/40 rounded-2xl border border-amber-500/10 space-y-2">
-                <ShoppingBag className="w-10 h-10 mx-auto text-slate-600 mb-2" />
-                <p className="text-slate-300 text-sm font-bold">لا توجد طلبات مسجلة حالياً</p>
-                <p className="text-xs text-slate-500">
-                  بمجرد أن يقوم العميل بطلب منتج من المتجر، سيظهر هنا فوراً مع بياناته ورقم هاتفه وزر الواتساب.
-                </p>
+              <div className="text-center py-16 bg-white rounded-2xl border border-[#0D2B55]/10 space-y-2">
+                <ShoppingBag className="w-10 h-10 mx-auto text-slate-300" />
+                <p className="text-[#0D2B55] text-sm font-bold">لا توجد طلبات مسجلة حالياً</p>
+                <p className="text-xs text-slate-500">ستظهر طلبات العملاء هنا لحظياً فور تسجيلها</p>
               </div>
             ) : (
-              <div className="space-y-4">
+              <div className="space-y-3.5">
                 {filteredOrders.map((order) => (
                   <div
                     key={order.id}
-                    className={`p-5 rounded-2xl bg-gradient-to-b from-[#0a182b] to-[#060e1a] border transition-all ${
+                    className={`p-4 sm:p-5 rounded-2xl bg-white border transition-all shadow-sm ${
                       order.status === 'pending'
-                        ? 'border-amber-500/60 shadow-[0_0_20px_rgba(212,175,55,0.15)]'
-                        : 'border-amber-500/20'
+                        ? 'border-[#D4AF37] ring-1 ring-[#D4AF37]/30'
+                        : 'border-[#0D2B55]/10'
                     }`}
                   >
-                    <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 pb-4 border-b border-amber-500/15">
-                      
-                      {/* Left Header info */}
-                      <div className="flex flex-wrap items-center gap-3">
-                        <span className="font-mono text-base font-black text-amber-300 bg-amber-500/10 px-3 py-1 rounded-lg border border-amber-500/30">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3.5 border-b border-[#0D2B55]/8">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-sm font-bold text-[#0D2B55] bg-[#EEF3FA] px-2.5 py-1 rounded-lg">
                           #{order.orderNumber}
                         </span>
                         {getStatusBadge(order.status)}
-                        <span className="text-xs text-slate-400">
-                          {order.createdAt}
-                        </span>
+                        <span className="text-[11px] text-slate-400">{order.createdAt}</span>
                       </div>
 
-                      {/* Right Quick Actions: Call + WhatsApp */}
                       <div className="flex items-center gap-2 w-full lg:w-auto">
-                        
-                        {/* Direct Call Button */}
                         <a
                           href={`tel:${order.customerPhone}`}
-                          className="flex-1 lg:flex-none px-3.5 py-2 rounded-xl bg-blue-950/80 text-blue-300 border border-blue-500/40 text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-blue-900 transition-colors"
+                          className="flex-1 lg:flex-none px-3 py-2 rounded-xl bg-[#EEF3FA] text-[#0D2B55] border border-[#0D2B55]/12 text-xs font-semibold flex items-center justify-center gap-1.5 hover:bg-[#E6F0FF]"
                         >
                           <Phone className="w-3.5 h-3.5" />
-                          <span>اتصال ({order.customerPhone})</span>
+                          <span className="font-mono">{order.customerPhone}</span>
                         </a>
 
-                        {/* Instant Pre-formatted WhatsApp Button */}
                         <a
                           href={generateWhatsAppLink(order)}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex-1 lg:flex-none px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-green-600 text-white text-xs font-black shadow-md flex items-center justify-center gap-1.5 hover:brightness-110 transition-all cursor-pointer"
+                          className="flex-1 lg:flex-none px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5"
                         >
-                          <MessageSquare className="w-3.5 h-3.5 fill-white" />
-                          <span>تأكيد واتساب 💬</span>
+                          <MessageSquare className="w-3.5 h-3.5" />
+                          <span>تأكيد واتساب</span>
                         </a>
 
-                        {/* Delete Order */}
                         <button
+                          type="button"
                           onClick={() => {
                             if (confirm('هل أنت متأكد من حذف هذا الأوردر؟')) {
                               deleteOrder(order.id);
+                              showToast('تم حذف الطلب');
                             }
                           }}
-                          className="p-2 rounded-xl bg-slate-800 text-slate-400 hover:text-red-400 transition-colors cursor-pointer"
+                          className="p-2 rounded-xl bg-red-50 text-red-500 hover:bg-red-600 hover:text-white border border-red-200 cursor-pointer transition-colors"
                           title="حذف الأوردر"
                         >
                           <Trash2 className="w-4 h-4" />
                         </button>
                       </div>
-
                     </div>
 
-                    {/* Order Body Details */}
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 text-xs">
-                      
-                      {/* Customer Details */}
-                      <div className="space-y-1.5 text-right">
-                        <p className="text-slate-400 font-bold">بيانات العميل:</p>
-                        <p className="text-white text-sm font-black">{order.customerName}</p>
-                        <p className="text-amber-300 font-bold">المحافظة: {order.governorate}</p>
-                        <p className="text-slate-300">العنوان: {order.address}</p>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3.5 text-xs text-right">
+                      <div className="space-y-1">
+                        <p className="text-slate-400 font-semibold">بيانات العميل:</p>
+                        <p className="text-[#0D2B55] text-sm font-bold">{order.customerName}</p>
+                        <p className="text-[#0D2B55]/85 font-semibold">المحافظة: {order.governorate}</p>
+                        <p className="text-slate-600">العنوان: {order.address}</p>
                         {order.notes && (
-                          <p className="text-amber-200/70 bg-amber-500/10 p-2 rounded-lg border border-amber-500/20">
+                          <p className="text-amber-900 bg-amber-50 p-2 rounded-lg border border-amber-200 mt-1">
                             ملاحظة: {order.notes}
                           </p>
                         )}
                       </div>
 
-                      {/* Items Ordered */}
-                      <div className="space-y-2 text-right">
-                        <p className="text-slate-400 font-bold">المنتجات المطلوبة ({order.items.length}):</p>
+                      <div className="space-y-1.5">
+                        <p className="text-slate-400 font-semibold">
+                          المنتجات المطلوبة ({order.items.length}):
+                        </p>
                         <div className="space-y-1.5">
                           {order.items.map((item, idx) => (
-                            <div key={idx} className="flex items-center justify-between p-2 rounded-lg bg-[#07111e] border border-amber-500/15">
-                              <span className="text-white font-semibold line-clamp-1">{item.productName}</span>
-                              <span className="text-amber-300 font-mono font-bold shrink-0">
-                                × {item.quantity} ({item.price * item.quantity} ج.م)
+                            <div
+                              key={idx}
+                              className="flex items-center justify-between gap-2 p-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/8"
+                            >
+                              <span className="text-[#0D2B55] font-semibold line-clamp-1">
+                                {item.productName}
+                              </span>
+                              <span className="text-[#0D2B55] font-bold shrink-0 tabular-nums">
+                                ×{item.quantity} ({item.price * item.quantity} ج.م)
                               </span>
                             </div>
                           ))}
                         </div>
                       </div>
 
-                      {/* Accounting, Promo & Status Controller */}
-                      <div className="space-y-2 text-right bg-[#07111e] p-3.5 rounded-xl border border-amber-500/20">
+                      <div className="space-y-2 bg-[#F8F5EE] p-3.5 rounded-xl border border-[#0D2B55]/10">
                         <div className="flex justify-between">
-                          <span className="text-slate-400">الشحن:</span>
-                          <span className="text-white font-bold">
+                          <span className="text-slate-500">الشحن:</span>
+                          <span className="text-[#0D2B55] font-semibold">
                             {order.shippingCost === 0 ? 'مجاني' : `${order.shippingCost} ج.م`}
                           </span>
                         </div>
-
                         {order.promoCodeUsed && (
-                          <div className="flex justify-between text-emerald-400 font-bold">
+                          <div className="flex justify-between text-emerald-700 font-bold">
                             <span>كود ({order.promoCodeUsed}):</span>
                             <span>- {order.discount} ج.م</span>
                           </div>
                         )}
-
                         {order.marketerName && (
-                          <div className="flex justify-between text-amber-300 text-[11px] bg-amber-500/10 p-1.5 rounded">
-                            <span>عمولة المسوق ({order.marketerName}):</span>
+                          <div className="flex justify-between text-[#0D2B55] text-[11px] bg-white px-2 py-1 rounded border border-[#D4AF37]/40">
+                            <span>عمولة ({order.marketerName}):</span>
                             <span className="font-bold">{order.marketerCommission || 0} ج.م</span>
                           </div>
                         )}
-
-                        <div className="flex justify-between text-sm font-black text-amber-400 pt-1 border-t border-amber-500/20">
-                          <span>المطلوب تحصيله:</span>
-                          <span className="text-base">{order.total} ج.م</span>
+                        <div className="flex justify-between text-sm font-bold text-[#0D2B55] pt-1.5 border-t border-[#0D2B55]/10">
+                          <span>الإجمالي للتحصيل:</span>
+                          <span className="text-base tabular-nums">{order.total} ج.م</span>
                         </div>
 
-                        {/* Status Change Dropdown */}
-                        <div className="pt-2">
-                          <label className="block text-[11px] font-bold text-slate-300 mb-1">
-                            تحديث حالة الأوردر:
-                          </label>
+                        <div className="pt-1">
                           <select
                             value={order.status}
-                            onChange={(e) => updateOrderStatus(order.id, e.target.value as OrderStatus)}
-                            className="w-full px-3 py-2 rounded-lg bg-[#050b14] border border-amber-500/30 text-white text-xs font-bold focus:border-amber-400 focus:outline-none"
+                            onChange={(e) => {
+                              updateOrderStatus(order.id, e.target.value as OrderStatus);
+                              showToast('✓ تم تحديث حالة الطلب');
+                            }}
+                            className="w-full px-3 py-2 rounded-lg bg-white border border-[#0D2B55]/20 text-[#0D2B55] text-xs font-bold focus:border-[#D4AF37] focus:outline-none"
                           >
                             <option value="pending">جديد (قيد الانتظار)</option>
                             <option value="confirmed">تم التأكيد هاتفياً</option>
@@ -946,130 +983,562 @@ export default function AdminDashboard() {
                           </select>
                         </div>
                       </div>
-
                     </div>
-
                   </div>
                 ))}
               </div>
             )}
-
           </div>
         )}
 
-        {/* TAB 2: ANALYTICS */}
-        {activeTab === 'analytics' && (
-          <div className="space-y-6">
-            
-            {/* 4 Summary Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1e36] to-[#07111e] border border-amber-500/30">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
-                  <span>إجمالي المبيعات</span>
-                  <DollarSign className="w-4 h-4 text-amber-400" />
+        {/* ==================== TAB 2: PRODUCTS (2-Col on Mobile!) ==================== */}
+        {activeTab === 'products' && (
+          <div className="space-y-4">
+            {/* Toolbar */}
+            <div className="bg-white p-3.5 sm:p-5 rounded-2xl border border-[#0D2B55]/10 shadow-sm space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-base sm:text-lg font-bold text-[#0D2B55]">
+                    إدارة المنتجات وبروفايل كل منتج
+                  </h3>
+                  <p className="text-[11px] sm:text-xs text-slate-500">
+                    أضف أكثر من صورة، وصف، مكونات، استخدامات، طريقة استخدام، وتحذيرات لكل منتج
+                  </p>
                 </div>
-                <p className="text-2xl sm:text-3xl font-black text-amber-300 mt-2">
-                  {totalSales} <span className="text-sm font-normal text-amber-200/80">ج.م</span>
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">من الطلبات المؤكدة والناجحة</p>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetProductForm();
+                    setIsAddProductOpen(true);
+                  }}
+                  className="px-3.5 sm:px-5 py-2.5 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-bold text-xs sm:text-sm shadow-sm flex items-center gap-1.5 cursor-pointer shrink-0 transition-all"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة منتج</span>
+                </button>
               </div>
 
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1e36] to-[#07111e] border border-amber-500/30">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
-                  <span>إجمالي الطلبات</span>
-                  <ShoppingBag className="w-4 h-4 text-blue-400" />
+              <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-2.5 pt-2 border-t border-[#0D2B55]/8">
+                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                  {STORE_CATEGORIES.map((cat) => (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      onClick={() => setProdCategoryFilter(cat.id)}
+                      className={`px-3 py-1.5 rounded-full text-[11px] font-semibold shrink-0 cursor-pointer transition-all ${
+                        prodCategoryFilter === cat.id
+                          ? 'bg-[#0D2B55] text-[#D4AF37]'
+                          : 'bg-[#F8F5EE] text-[#0D2B55]/80 hover:bg-[#E6F0FF]'
+                      }`}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
                 </div>
-                <p className="text-2xl sm:text-3xl font-black text-white mt-2">
-                  {orders.length}
-                </p>
-                <p className="text-[11px] text-emerald-400 mt-1">{deliveredOrdersCount} طلب تم تسليمه بنجاح</p>
-              </div>
 
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1e36] to-[#07111e] border border-amber-500/30">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
-                  <span>أوردرات تنتظر الاتصال</span>
-                  <Clock className="w-4 h-4 text-amber-400" />
+                <div className="relative w-full md:w-64">
+                  <input
+                    type="text"
+                    placeholder="بحث عن منتج..."
+                    value={prodSearchQuery}
+                    onChange={(e) => setProdSearchQuery(e.target.value)}
+                    className="w-full pl-3 pr-9 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-xs text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                  />
+                  <Search className="w-3.5 h-3.5 text-[#0D2B55]/50 absolute right-3 top-1/2 -translate-y-1/2" />
                 </div>
-                <p className="text-2xl sm:text-3xl font-black text-amber-400 mt-2">
-                  {pendingOrdersCount}
-                </p>
-                <p className="text-[11px] text-amber-200/80 mt-1">تتطلب اتصال أو رسالة واتساب</p>
               </div>
-
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-[#0c1e36] to-[#07111e] border border-amber-500/30">
-                <div className="flex items-center justify-between text-slate-400 text-xs font-bold">
-                  <span>عمولات المسوقين المستحقة</span>
-                  <Users className="w-4 h-4 text-emerald-400" />
-                </div>
-                <p className="text-2xl sm:text-3xl font-black text-emerald-300 mt-2">
-                  {totalCommissionsOwed} <span className="text-sm font-normal text-emerald-200/80">ج.م</span>
-                </p>
-                <p className="text-[11px] text-slate-400 mt-1">أرباح أصحاب الأكواد</p>
-              </div>
-
             </div>
 
-            {/* Marketers Performance Table */}
-            <div className="p-6 rounded-2xl bg-[#091526]/80 border border-amber-500/25 space-y-4">
-              <h3 className="text-base font-black text-white flex items-center gap-2">
-                <Users className="w-4 h-4 text-amber-400" />
-                <span>أداء المسوقين والعمولات المكتسبة (Affiliate Marketers)</span>
-              </h3>
+            {/* 2-Column Mobile Grid Matching Storefront! */}
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5 sm:gap-4">
+              {filteredAdminProducts.map((prod) => {
+                const isOutOfStock = prod.stock <= 0;
+                const discountActive = hasActiveDiscount(prod);
+                const discountPct = getDiscountPercent(prod);
+                const displayCat = getDisplayCategory(prod);
+                const galleryCount = Array.from(
+                  new Set([prod.image, ...(prod.images || [])].filter(Boolean))
+                ).length;
+                const hasProfileMeta = Boolean(
+                  prod.ingredients || prod.uses || prod.howToUse || prod.warnings
+                );
 
-              {promoCodes.length === 0 ? (
-                <p className="text-slate-400 text-xs text-center py-6">
-                  لم تقم بإنشاء أي برومو كود لمسوقين بعد. يمكنك إضافة كود جديد من تبويب "البرومو كود والمسوقين".
+                return (
+                  <div
+                    key={prod.id}
+                    className={`rounded-2xl bg-white border p-2.5 sm:p-3.5 flex flex-col justify-between space-y-2.5 shadow-sm transition-all ${
+                      isOutOfStock ? 'border-red-300 bg-red-50/30' : 'border-[#0D2B55]/10 hover:border-[#D4AF37]/60'
+                    }`}
+                  >
+                    <div className="space-y-2">
+                      <div className="relative aspect-square rounded-xl overflow-hidden bg-[#F8F5EE] border border-[#0D2B55]/8">
+                        <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
+                        {discountActive && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-full bg-[#0D2B55] text-[#D4AF37] text-[9px] sm:text-[10px] font-bold">
+                            -{discountPct}%
+                          </span>
+                        )}
+                        {galleryCount > 1 && (
+                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/55 text-white text-[9px] font-medium">
+                            {galleryCount} صور
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="text-right space-y-1">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-[9px] sm:text-[10px] px-1.5 py-0.5 rounded bg-[#EEF3FA] text-[#0D2B55] font-semibold truncate">
+                            {displayCat}
+                          </span>
+                          {hasProfileMeta && (
+                            <span className="text-[9px] px-1.5 py-0.5 rounded bg-[#A7C4A0]/25 text-[#3F5D3A] font-semibold shrink-0">
+                              بروفايل ✓
+                            </span>
+                          )}
+                        </div>
+                        <h4 className="text-xs sm:text-sm font-bold text-[#0D2B55] line-clamp-2 min-h-[2.4em]">
+                          {prod.name}
+                        </h4>
+                        <div className="flex items-baseline gap-1.5 flex-wrap">
+                          <span className="text-sm sm:text-base font-bold text-[#0D2B55] tabular-nums">
+                            {prod.price} ج.م
+                          </span>
+                          {discountActive && prod.originalPrice && (
+                            <span className="text-[10px] sm:text-xs text-slate-400 line-through tabular-nums">
+                              {prod.originalPrice}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Stock Stepper */}
+                    <div className="p-1.5 sm:p-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/8 flex items-center justify-between text-[11px]">
+                      <span className="text-slate-500 font-semibold hidden sm:inline">المخزن:</span>
+                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateProduct(prod.id, { stock: Math.max(0, prod.stock - 1) })
+                          }
+                          className="w-6 h-6 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55] flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          -
+                        </button>
+                        <span
+                          className={`font-mono font-bold text-xs ${
+                            isOutOfStock ? 'text-red-600' : 'text-emerald-700'
+                          }`}
+                        >
+                          {prod.stock}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => updateProduct(prod.id, { stock: prod.stock + 1 })}
+                          className="w-6 h-6 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55] flex items-center justify-center font-bold cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Actions */}
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openEditProduct(prod)}
+                        className="flex-1 py-2 rounded-xl bg-[#EEF3FA] hover:bg-[#0D2B55] text-[#0D2B55] hover:text-white text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors"
+                      >
+                        <Edit className="w-3.5 h-3.5" />
+                        <span>تعديل</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm(`حذف المنتج "${prod.name}"؟`)) {
+                            deleteProduct(prod.id);
+                            showToast('تم حذف المنتج');
+                          }
+                        }}
+                        className="p-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-500 hover:text-white border border-red-200 cursor-pointer transition-colors"
+                        title="حذف"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== TAB 3: HERO AD BANNERS ==================== */}
+        {activeTab === 'banners' && <HeroBannersTab onNotify={showToast} />}
+
+        {/* ==================== TAB 4: SALES / MARKETERS (With Copy!) ==================== */}
+        {activeTab === 'promos' && (
+          <div className="space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white p-4 sm:p-5 rounded-2xl border border-[#0D2B55]/10 shadow-sm">
+              <div>
+                <h3 className="text-base sm:text-lg font-bold text-[#0D2B55] flex items-center gap-2">
+                  <Users className="w-5 h-5 text-[#D4AF37]" />
+                  <span>قائمة السيلز والتجار والأكواد</span>
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  اضغط &quot;نسخ لمندوب جديد&quot; على أي بروفايل لنسخ كل الخصومات والعمولات في ثانية واحدة!
                 </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  resetPromoForm();
+                  setIsAddPromoOpen(true);
+                }}
+                className="px-4 py-2.5 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-bold text-xs sm:text-sm shadow-sm flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-all"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة مندوب / كود جديد</span>
+              </button>
+            </div>
+
+            {promoCodes.length === 0 ? (
+              <div className="text-center py-16 bg-white rounded-2xl border border-[#0D2B55]/10 space-y-2">
+                <Tag className="w-10 h-10 mx-auto text-slate-300" />
+                <p className="text-[#0D2B55] text-sm font-bold">لا يوجد مندوبون أو أكواد خصم حالياً</p>
+                <p className="text-xs text-slate-500">أضف أول بروفايل مندوب لتحديد نسبه وعمولاته</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {promoCodes.map((code) => {
+                  const isExpired = new Date(code.expiryDate) < new Date();
+                  const isLimitReached = code.currentUses >= code.maxUses;
+                  const isExpanded = !!expandedPromoIds[code.id];
+
+                  const marketerOrders = orders.filter(
+                    (o) => o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
+                  );
+                  const totalSalesByRep = marketerOrders.reduce((sum, o) => sum + o.total, 0);
+                  const totalCommissionsByRep = marketerOrders.reduce(
+                    (sum, o) => sum + (o.marketerCommission || 0),
+                    0
+                  );
+
+                  const cleanPhone = code.marketerPhone.replace(/\s+/g, '').replace(/^0+/, '');
+                  const waReportText = encodeURIComponent(
+                    `مرحباً ${code.marketerName} 🌸\nتقرير مبيعاتك في Blue Lotus Skincare:\n• كود الخصم: ${code.code}\n• عدد الطلبات: ${code.currentUses}\n• إجمالي المبيعات: ${totalSalesByRep} ج.م\n• أرباحك المستحقة: ${totalCommissionsByRep} ج.م`
+                  );
+
+                  const rules = code.productRules || [];
+
+                  return (
+                    <div
+                      key={code.id}
+                      className={`p-4 sm:p-5 rounded-2xl bg-white border shadow-sm space-y-3.5 text-right transition-all ${
+                        !code.isActive || isExpired || isLimitReached
+                          ? 'border-slate-200 opacity-80'
+                          : 'border-[#0D2B55]/12 hover:border-[#D4AF37]/60'
+                      }`}
+                    >
+                      {/* Top Row */}
+                      <div className="flex items-center justify-between gap-2 pb-3 border-b border-[#0D2B55]/8">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-base sm:text-lg font-bold text-[#0D2B55] px-3 py-1 rounded-xl bg-[#FBF3DC] border border-[#D4AF37]/50">
+                            {code.code}
+                          </span>
+                          {isExpired && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-50 text-red-600 border border-red-200 text-[10px] font-bold">
+                              منتهي
+                            </span>
+                          )}
+                          {isLimitReached && (
+                            <span className="px-2 py-0.5 rounded-full bg-orange-50 text-orange-700 border border-orange-200 text-[10px] font-bold">
+                              مكتمل
+                            </span>
+                          )}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => updatePromoCode(code.id, { isActive: !code.isActive })}
+                          className={`px-3 py-1 rounded-full text-xs font-semibold cursor-pointer ${
+                            code.isActive
+                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              : 'bg-slate-100 text-slate-500 border border-slate-200'
+                          }`}
+                        >
+                          {code.isActive ? '✓ مفعّل' : 'معطّل'}
+                        </button>
+                      </div>
+
+                      {/* Marketer Identity */}
+                      <div className="flex items-center justify-between gap-2 bg-[#FBF9F5] p-3 rounded-xl border border-[#0D2B55]/8">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-9 h-9 rounded-full bg-[#0D2B55] text-[#D4AF37] flex items-center justify-center font-bold text-sm shrink-0">
+                            {code.marketerName ? code.marketerName.charAt(0) : 'م'}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-sm font-bold text-[#0D2B55] truncate">
+                              {code.marketerName}
+                            </div>
+                            <div className="text-[11px] text-slate-500 font-mono flex items-center gap-1">
+                              <Phone className="w-3 h-3 text-[#D4AF37]" />
+                              <span>{code.marketerPhone}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        {code.marketerPhone && (
+                          <a
+                            href={`https://wa.me/20${cleanPhone}?text=${waReportText}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold flex items-center gap-1 shrink-0"
+                          >
+                            <MessageCircle className="w-3.5 h-3.5" />
+                            <span>تقرير واتساب</span>
+                          </a>
+                        )}
+                      </div>
+
+                      {/* Stats */}
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-xl bg-[#EEF3FA]/70">
+                          <div className="text-[10px] text-slate-500">الطلبات</div>
+                          <div className="text-xs sm:text-sm font-bold text-[#0D2B55] font-mono">
+                            {code.currentUses} / {code.maxUses}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-[#EEF3FA]/70">
+                          <div className="text-[10px] text-slate-500">المبيعات</div>
+                          <div className="text-xs sm:text-sm font-bold text-emerald-700 font-mono">
+                            {totalSalesByRep} ج.م
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-[#FBF3DC]/70">
+                          <div className="text-[10px] text-slate-500">العمولة</div>
+                          <div className="text-xs sm:text-sm font-bold text-[#0D2B55] font-mono">
+                            {totalCommissionsByRep} ج.م
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* COPY ACTIONS — The Exact Feature Requested! */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openCopyPromoToNewRep(code)}
+                          className="py-2 px-3 rounded-xl bg-[#FBF3DC] hover:bg-[#D4AF37]/30 text-[#0D2B55] border border-[#D4AF37]/60 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                        >
+                          <Copy className="w-3.5 h-3.5 text-[#0D2B55]" />
+                          <span>نسخ لمندوب جديد</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleCopyMarketerSheetText(code)}
+                          className="py-2 px-3 rounded-xl bg-[#EEF3FA] hover:bg-[#E6F0FF] text-[#0D2B55] border border-[#0D2B55]/15 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-all"
+                        >
+                          <ClipboardCopy className="w-3.5 h-3.5" />
+                          <span>نسخ كشف الأسعار</span>
+                        </button>
+                      </div>
+
+                      {/* Expandable Matrix */}
+                      <button
+                        type="button"
+                        onClick={() => toggleExpandPromo(code.id)}
+                        className="w-full py-2 px-3 rounded-xl bg-[#F8F5EE] hover:bg-[#EEF3FA] border border-[#0D2B55]/10 text-[#0D2B55] text-xs font-semibold flex items-center justify-between cursor-pointer"
+                      >
+                        <div className="flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-[#D4AF37]" />
+                          <span>
+                            جدول المنتجات والنسب ({rules.length > 0 ? rules.length : products.length} منتج)
+                          </span>
+                        </div>
+                        {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                      </button>
+
+                      {isExpanded && (
+                        <div className="space-y-1.5 max-h-60 overflow-y-auto pr-0.5">
+                          {rules.length > 0 ? (
+                            rules.map((rule) => {
+                              const disc =
+                                rule.discountType === 'percentage'
+                                  ? Math.round((rule.productPrice * (rule.discountValue || 0)) / 100)
+                                  : rule.discountValue || 0;
+                              const comm =
+                                rule.commissionType === 'percentage'
+                                  ? Math.round((rule.productPrice * (rule.commissionValue || 0)) / 100)
+                                  : rule.commissionValue || 0;
+
+                              return (
+                                <div
+                                  key={rule.productId}
+                                  className={`p-2 rounded-xl border text-[11px] flex items-center justify-between gap-2 ${
+                                    rule.isEnabled
+                                      ? 'bg-[#FBF9F5] border-[#0D2B55]/10'
+                                      : 'bg-slate-50 border-slate-200 opacity-55'
+                                  }`}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <div className="font-semibold text-[#0D2B55] truncate">
+                                      {rule.productName}
+                                    </div>
+                                    <div className="text-[10px] text-slate-400">
+                                      السعر: {rule.productPrice} ج.م
+                                    </div>
+                                  </div>
+                                  {rule.isEnabled ? (
+                                    <div className="flex items-center gap-3 shrink-0">
+                                      <div className="text-left">
+                                        <span className="block text-[9px] text-slate-400">خصم</span>
+                                        <span className="font-bold text-emerald-700 font-mono">
+                                          {rule.discountValue}
+                                          {rule.discountType === 'percentage' ? '%' : 'ج'} ({Math.max(0, rule.productPrice - disc)})
+                                        </span>
+                                      </div>
+                                      <div className="text-left">
+                                        <span className="block text-[9px] text-slate-400">عمولة</span>
+                                        <span className="font-bold text-[#0D2B55] font-mono">
+                                          {rule.commissionValue}
+                                          {rule.commissionType === 'percentage' ? '%' : 'ج'} ({comm})
+                                        </span>
+                                      </div>
+                                    </div>
+                                  ) : (
+                                    <span className="text-[10px] text-slate-400">غير مشمول</span>
+                                  )}
+                                </div>
+                              );
+                            })
+                          ) : (
+                            <p className="text-xs text-slate-500 p-2">
+                              اضغط &quot;تعديل&quot; لتخصيص جدول المنتجات لهذا المندوب.
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {/* Footer Actions */}
+                      <div className="flex items-center gap-2 pt-2 border-t border-[#0D2B55]/8">
+                        <button
+                          type="button"
+                          onClick={() => openEditPromo(code)}
+                          className="flex-1 py-2 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                        >
+                          <Edit className="w-3.5 h-3.5" />
+                          <span>تعديل البروفايل والنسب</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`حذف كود "${code.marketerName} (${code.code})"؟`)) {
+                              deletePromoCode(code.id);
+                              showToast('تم حذف البروفايل');
+                            }
+                          }}
+                          className="p-2 rounded-xl bg-red-50 hover:bg-red-600 text-red-500 hover:text-white border border-red-200 cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ==================== TAB 5: ANALYTICS ==================== */}
+        {activeTab === 'analytics' && (
+          <div className="space-y-5">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+              <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                  <span>إجمالي المبيعات</span>
+                  <DollarSign className="w-4 h-4 text-[#D4AF37]" />
+                </div>
+                <p className="text-xl sm:text-3xl font-bold text-[#0D2B55] mt-2 tabular-nums">
+                  {totalSales} <span className="text-xs font-medium text-slate-400">ج.م</span>
+                </p>
+              </div>
+              <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                  <span>إجمالي الطلبات</span>
+                  <ShoppingBag className="w-4 h-4 text-[#0D2B55]" />
+                </div>
+                <p className="text-xl sm:text-3xl font-bold text-[#0D2B55] mt-2 tabular-nums">
+                  {orders.length}
+                </p>
+                <p className="text-[11px] text-emerald-700 mt-1 font-medium">
+                  {deliveredOrdersCount} تم تسليمها
+                </p>
+              </div>
+              <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                  <span>بانتظار التأكيد</span>
+                  <Clock className="w-4 h-4 text-amber-600" />
+                </div>
+                <p className="text-xl sm:text-3xl font-bold text-amber-700 mt-2 tabular-nums">
+                  {pendingOrdersCount}
+                </p>
+              </div>
+              <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm">
+                <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
+                  <span>عمولات مستحقة</span>
+                  <Users className="w-4 h-4 text-emerald-600" />
+                </div>
+                <p className="text-xl sm:text-3xl font-bold text-emerald-700 mt-2 tabular-nums">
+                  {totalCommissionsOwed} <span className="text-xs font-medium text-slate-400">ج.م</span>
+                </p>
+              </div>
+            </div>
+
+            <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm space-y-4">
+              <h3 className="text-sm sm:text-base font-bold text-[#0D2B55] flex items-center gap-2">
+                <Users className="w-4 h-4 text-[#D4AF37]" />
+                <span>أداء السيلز والمسوقين</span>
+              </h3>
+              {promoCodes.length === 0 ? (
+                <p className="text-slate-400 text-xs text-center py-6">لا يوجد مندوبون حالياً</p>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-right text-xs">
                     <thead>
-                      <tr className="border-b border-amber-500/20 text-slate-400">
-                        <th className="py-2.5 px-3">اسم المسوق</th>
+                      <tr className="border-b border-[#0D2B55]/10 text-slate-500">
+                        <th className="py-2.5 px-3">الاسم</th>
                         <th className="py-2.5 px-3">الكود</th>
-                        <th className="py-2.5 px-3">مرات الاستخدام</th>
-                        <th className="py-2.5 px-3">الحد الأقصى</th>
-                        <th className="py-2.5 px-3">نسبة أو قيمة الخصم</th>
-                        <th className="py-2.5 px-3">العمولة لكل أوردر</th>
-                        <th className="py-2.5 px-3">إجمالي أرباحه</th>
-                        <th className="py-2.5 px-3">تواصل</th>
+                        <th className="py-2.5 px-3">الاستخدامات</th>
+                        <th className="py-2.5 px-3">إجمالي المبيعات</th>
+                        <th className="py-2.5 px-3">العمولة المكتسبة</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-amber-500/10">
+                    <tbody className="divide-y divide-[#0D2B55]/6">
                       {promoCodes.map((code) => {
-                        const totalEarnings =
-                          code.commissionType === 'fixed'
-                            ? code.currentUses * code.commissionValue
-                            : 'متغير حسب السعر';
-
+                        const repOrders = orders.filter(
+                          (o) =>
+                            o.status !== 'cancelled' &&
+                            o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
+                        );
+                        const repSales = repOrders.reduce((s, o) => s + o.total, 0);
+                        const repComm = repOrders.reduce((s, o) => s + (o.marketerCommission || 0), 0);
                         return (
-                          <tr key={code.id} className="hover:bg-white/5">
-                            <td className="py-3 px-3 font-bold text-white">{code.marketerName}</td>
-                            <td className="py-3 px-3 font-mono text-amber-300 font-bold">{code.code}</td>
-                            <td className="py-3 px-3 font-mono font-bold">{code.currentUses}</td>
-                            <td className="py-3 px-3 text-slate-400">{code.maxUses}</td>
-                            <td className="py-3 px-3 text-emerald-400 font-bold">
-                              {code.discountValue} {code.discountType === 'percentage' ? '%' : 'ج.م'}
+                          <tr key={code.id} className="hover:bg-[#FBF9F5]">
+                            <td className="py-3 px-3 font-bold text-[#0D2B55]">{code.marketerName}</td>
+                            <td className="py-3 px-3 font-mono font-bold text-[#0D2B55]">{code.code}</td>
+                            <td className="py-3 px-3 font-mono">
+                              {code.currentUses} / {code.maxUses}
                             </td>
-                            <td className="py-3 px-3 text-amber-300 font-bold">
-                              {code.commissionValue} {code.commissionType === 'percentage' ? '%' : 'ج.م'}
+                            <td className="py-3 px-3 font-bold text-[#0D2B55] font-mono">
+                              {repSales} ج.م
                             </td>
-                            <td className="py-3 px-3 text-emerald-300 font-black font-mono">
-                              {totalEarnings} ج.م
-                            </td>
-                            <td className="py-3 px-3">
-                              <a
-                                href={`https://wa.me/2${code.marketerPhone.replace(/\D/g, '')}?text=${encodeURIComponent(
-                                  `أهلاً يا ${code.marketerName}، تقرير مبيعات كودك (${code.code}): تم استخدام كودك ${code.currentUses} مرة بإجمالي عمولة ${totalEarnings} ج.م!`
-                                )}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 text-[11px] font-bold hover:bg-emerald-500/30 flex items-center gap-1 w-max"
-                              >
-                                <MessageSquare className="w-3 h-3" />
-                                <span>واتساب</span>
-                              </a>
+                            <td className="py-3 px-3 font-bold text-emerald-700 font-mono">
+                              {repComm} ج.م
                             </td>
                           </tr>
                         );
@@ -1079,1095 +1548,725 @@ export default function AdminDashboard() {
                 </div>
               )}
             </div>
-
           </div>
         )}
 
-        {/* TAB 3: PRODUCTS & STOCK */}
-        {activeTab === 'products' && (
-          <div className="space-y-6">
-            
-            {/* Add Product Button */}
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-base font-black text-white">إدارة المنتجات والمخزون</h3>
-                <p className="text-xs text-slate-400">أضف منتجات جديدة، عدّل الأسعار والمخزون، أو احذف منتجات في أي وقت</p>
-              </div>
-
-              <button
-                onClick={() => {
-                  resetProductForm();
-                  setIsAddProductOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-md hover:brightness-110 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة منتج جديد</span>
-              </button>
-            </div>
-
-            {/* Products Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {products.map((prod) => {
-                const isOutOfStock = prod.stock <= 0;
-
-                return (
-                  <div
-                    key={prod.id}
-                    className={`p-4 rounded-2xl bg-[#0a182b] border ${
-                      isOutOfStock ? 'border-red-500/40 bg-red-950/10' : 'border-amber-500/20'
-                    } flex flex-col justify-between space-y-3`}
-                  >
-                    <div className="flex gap-3">
-                      <div className="relative w-20 h-20 rounded-xl overflow-hidden shrink-0 border border-amber-500/30 bg-slate-900">
-                        <img src={prod.image} alt={prod.name} className="w-full h-full object-cover" />
-                      </div>
-
-                      <div className="flex-1 text-right">
-                        <span className="text-[10px] px-2 py-0.5 rounded bg-amber-500/10 text-amber-300 border border-amber-500/20 font-bold">
-                          {prod.category}
-                        </span>
-                        <h4 className="text-sm font-bold text-white mt-1 line-clamp-1">{prod.name}</h4>
-                        <div className="flex items-baseline gap-2 mt-1 flex-wrap">
-                          <span className="text-base font-black text-amber-400">{prod.price} ج.م</span>
-                          {prod.originalPrice && prod.originalPrice > prod.price && (
-                            <>
-                              <span className="text-xs text-slate-500 line-through">{prod.originalPrice} ج.م</span>
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-bold">
-                                خصم {Math.round(((prod.originalPrice - prod.price) / prod.originalPrice) * 100)}%
-                              </span>
-                            </>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Stock Controller */}
-                    <div className="p-3 rounded-xl bg-[#050b14] border border-amber-500/20 flex items-center justify-between text-xs">
-                      <span className="text-slate-300 font-bold">الكمية بالمخزن:</span>
-                      
-                      <div className="flex items-center gap-2">
-                        <button
-                          onClick={() => updateProduct(prod.id, { stock: Math.max(0, prod.stock - 1) })}
-                          className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center font-black cursor-pointer"
-                        >
-                          -
-                        </button>
-                        
-                        <span className={`font-mono font-black text-sm px-2 ${isOutOfStock ? 'text-red-400' : 'text-emerald-400'}`}>
-                          {prod.stock}
-                        </span>
-
-                        <button
-                          onClick={() => updateProduct(prod.id, { stock: prod.stock + 1 })}
-                          className="w-7 h-7 rounded-lg bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center font-black cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    {isOutOfStock && (
-                      <div className="p-2 rounded-lg bg-red-950/80 border border-red-500/40 text-red-300 text-[11px] font-bold text-center">
-                        ⚠️ المنتج مغلق أوتوماتيكياً أمام الزبائن لنفاد المخزون
-                      </div>
-                    )}
-
-                    {/* Actions */}
-                    <div className="flex items-center gap-2 pt-2 border-t border-amber-500/15">
-                      <button
-                        onClick={() => openEditProduct(prod)}
-                        className="flex-1 py-2 rounded-lg bg-[#0f2542] hover:bg-[#163864] text-amber-200 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1 cursor-pointer"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                        <span>تعديل</span>
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          if (confirm(`هل أنت متأكد من حذف المنتج "${prod.name}"؟`)) {
-                            deleteProduct(prod.id);
-                          }
-                        }}
-                        className="p-2 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 cursor-pointer"
-                        title="حذف المنتج"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-
-                  </div>
-                );
-              })}
-            </div>
-
-          </div>
-        )}
-
-        {/* TAB 4: PROMO CODES & AFFILIATES */}
-        {activeTab === 'promos' && (
-          <div className="space-y-6">
-            
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-amber-400" />
-                  <span>بروفايل السيلز والتجار المسوقين</span>
-                </h3>
-                <p className="text-xs text-slate-400 mt-1">
-                  إدارة شاملة لبيانات التاجر (الاسم، الهاتف، الكود)، وجدول المنتجات بنسبة الخصم للعميل وعمولة التاجر لكل منتج
-                </p>
-              </div>
-
-              <button
-                onClick={() => {
-                  resetPromoForm();
-                  setIsAddPromoOpen(true);
-                }}
-                className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-xs sm:text-sm shadow-md hover:brightness-110 flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="w-4 h-4" />
-                <span>إضافة تاجر / كود جديد</span>
-              </button>
-            </div>
-
-            {promoCodes.length === 0 ? (
-              <div className="text-center py-16 bg-[#091526]/40 rounded-2xl border border-amber-500/10 space-y-2">
-                <Tag className="w-10 h-10 mx-auto text-slate-600 mb-2" />
-                <p className="text-slate-300 text-sm font-bold">لا يوجد أي بروفايل تاجر أو كود خصم حالياً</p>
-                <p className="text-xs text-slate-500">
-                  اضغط على زر "إضافة تاجر / كود جديد" لإنشاء بروفايل خاص بتاجر مع تحديد جدول المنتجات والنسب.
-                </p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-                {promoCodes.map((code) => {
-                  const isExpired = new Date(code.expiryDate) < new Date();
-                  const isLimitReached = code.currentUses >= code.maxUses;
-                  const isExpanded = !!expandedPromoIds[code.id];
-
-                  // Performance calculations
-                  const marketerOrders = orders.filter(
-                    (o) => o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
-                  );
-                  const totalSales = marketerOrders.reduce((sum, o) => sum + o.total, 0);
-                  const totalCommissions = marketerOrders.reduce(
-                    (sum, o) => sum + (o.marketerCommission || 0),
-                    0
-                  );
-
-                  // Clean phone for whatsapp
-                  const cleanPhone = code.marketerPhone.replace(/\s+/g, '').replace(/^0+/, '');
-                  const waReportText = encodeURIComponent(
-                    `مرحباً ${code.marketerName} 🌸\nتقرير مبيعاتك في Blue Lotus Skincare:\n• كود الخصم: ${code.code}\n• عدد الطلبات الناجحة: ${code.currentUses}\n• إجمالي مبيعاتك: ${totalSales} ج.م\n• إجمالي أرباحك المستحقة: ${totalCommissions} ج.م`
-                  );
-
-                  const rules = code.productRules && code.productRules.length > 0 ? code.productRules : [];
-
-                  return (
-                    <div
-                      key={code.id}
-                      className={`p-5 rounded-2xl bg-[#0a182b] border ${
-                        !code.isActive || isExpired || isLimitReached
-                          ? 'border-slate-700 opacity-80'
-                          : 'border-amber-500/35 shadow-[0_0_20px_rgba(212,175,55,0.08)]'
-                      } space-y-4 text-right transition-all`}
-                    >
-                      {/* Top Bar: Code & Active Toggle */}
-                      <div className="flex items-center justify-between pb-3 border-b border-amber-500/15">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-xl font-black text-amber-300 px-3.5 py-1 rounded-xl bg-amber-500/10 border border-amber-500/30 shadow-inner">
-                            {code.code}
-                          </span>
-                          {isExpired && (
-                            <span className="px-2 py-0.5 rounded-md bg-red-500/20 text-red-300 border border-red-500/30 text-[10px] font-bold">
-                              منتهي الصلاحية
-                            </span>
-                          )}
-                          {isLimitReached && (
-                            <span className="px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-300 border border-orange-500/30 text-[10px] font-bold">
-                              اكتمل الحد الأقصى
-                            </span>
-                          )}
-                        </div>
-
-                        <button
-                          onClick={() => updatePromoCode(code.id, { isActive: !code.isActive })}
-                          className={`px-3 py-1 rounded-full text-xs font-bold cursor-pointer transition-all ${
-                            code.isActive
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-slate-800 text-slate-400 border border-slate-700'
-                          }`}
-                        >
-                          {code.isActive ? '✓ مفعّل' : 'معطّل'}
-                        </button>
-                      </div>
-
-                      {/* Marketer Personal Info */}
-                      <div className="bg-[#060e1a] p-3.5 rounded-xl border border-amber-500/20 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-2">
-                            <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-300 flex items-center justify-center font-bold text-sm border border-amber-500/30">
-                              {code.marketerName ? code.marketerName.charAt(0) : 'ت'}
-                            </div>
-                            <div>
-                              <div className="text-sm font-bold text-white">{code.marketerName}</div>
-                              <div className="text-xs text-slate-400 font-mono flex items-center gap-1">
-                                <Phone className="w-3 h-3 text-amber-400 inline" />
-                                <span>{code.marketerPhone}</span>
-                              </div>
-                            </div>
-                          </div>
-
-                          {code.marketerPhone && (
-                            <a
-                              href={`https://wa.me/20${cleanPhone}?text=${waReportText}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="px-2.5 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-bold flex items-center gap-1 transition-all"
-                              title="إرسال تقرير الأرباح للتاجر على واتساب"
-                            >
-                              <MessageCircle className="w-3.5 h-3.5" />
-                              <span className="hidden sm:inline">تقرير واتساب</span>
-                            </a>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Marketer Performance Stats */}
-                      <div className="grid grid-cols-3 gap-2 text-center">
-                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
-                          <div className="text-[11px] text-slate-400">عدد الطلبات</div>
-                          <div className="text-sm font-black text-amber-300 font-mono mt-0.5">
-                            {code.currentUses} / {code.maxUses}
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
-                          <div className="text-[11px] text-slate-400">إجمالي المبيعات</div>
-                          <div className="text-sm font-black text-emerald-400 font-mono mt-0.5">
-                            {totalSales} ج.م
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-[#091526] border border-slate-800">
-                          <div className="text-[11px] text-slate-400">أرباح التاجر المستحقة</div>
-                          <div className="text-sm font-black text-amber-400 font-mono mt-0.5">
-                            {totalCommissions} ج.م
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Progress Bar */}
-                      <div className="space-y-1">
-                        <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                          <div
-                            className="h-full bg-gradient-to-r from-amber-500 to-yellow-400"
-                            style={{
-                              width: `${Math.min(100, (code.currentUses / (code.maxUses || 1)) * 100)}%`,
-                            }}
-                          />
-                        </div>
-                        <div className="flex justify-between text-[11px] text-slate-400">
-                          <span>صلاحية الكود حتى:</span>
-                          <span className="font-mono text-slate-300">{code.expiryDate}</span>
-                        </div>
-                      </div>
-
-                      {/* Accordion Toggle: Product Rules Matrix */}
-                      <button
-                        onClick={() => toggleExpandPromo(code.id)}
-                        className="w-full py-2.5 px-3 rounded-xl bg-[#081322] hover:bg-[#0c1c33] border border-amber-500/25 text-amber-300 text-xs font-bold flex items-center justify-between cursor-pointer transition-all"
-                      >
-                        <div className="flex items-center gap-1.5">
-                          <Layers className="w-4 h-4 text-amber-400" />
-                          <span>
-                            جدول المنتجات والنسب ({rules.length > 0 ? rules.length : products.length} منتج)
-                          </span>
-                        </div>
-                        <div className="flex items-center gap-1 text-[11px] text-slate-400">
-                          <span>{isExpanded ? 'إخفاء' : 'عرض التفاصيل'}</span>
-                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </div>
-                      </button>
-
-                      {/* Expanded Product Rules Matrix Table */}
-                      {isExpanded && (
-                        <div className="space-y-2 pt-2 border-t border-amber-500/15">
-                          <div className="text-xs font-bold text-slate-300 mb-1">
-                            تفاصيل خصم العميل وعمولة التاجر لكل منتج:
-                          </div>
-
-                          {rules.length > 0 ? (
-                            <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                              {rules.map((rule) => {
-                                const customerDiscountAmount =
-                                  rule.discountType === 'percentage'
-                                    ? Math.round((rule.productPrice * (rule.discountValue || 0)) / 100)
-                                    : rule.discountValue || 0;
-                                const finalCustomerPrice = Math.max(0, rule.productPrice - customerDiscountAmount);
-
-                                const marketerCommissionAmount =
-                                  rule.commissionType === 'percentage'
-                                    ? Math.round((rule.productPrice * (rule.commissionValue || 0)) / 100)
-                                    : rule.commissionValue || 0;
-
-                                return (
-                                  <div
-                                    key={rule.productId}
-                                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-3 ${
-                                      rule.isEnabled
-                                        ? 'bg-[#060d17] border-amber-500/20'
-                                        : 'bg-[#040810] border-slate-800 opacity-50'
-                                    }`}
-                                  >
-                                    <div className="flex-1 min-w-0">
-                                      <div className="font-bold text-white truncate">{rule.productName}</div>
-                                      <div className="text-[11px] text-slate-400">
-                                        السعر الأصلي: <span className="font-mono text-slate-300">{rule.productPrice} ج.م</span>
-                                      </div>
-                                    </div>
-
-                                    {rule.isEnabled ? (
-                                      <div className="flex items-center gap-4 text-left">
-                                        <div>
-                                          <div className="text-[10px] text-slate-400">خصم العميل:</div>
-                                          <div className="font-bold text-emerald-400 font-mono">
-                                            {rule.discountValue} {rule.discountType === 'percentage' ? '%' : 'ج.م'}
-                                            <span className="text-[10px] text-slate-400 mr-1">({finalCustomerPrice} ج.م)</span>
-                                          </div>
-                                        </div>
-
-                                        <div>
-                                          <div className="text-[10px] text-slate-400">عمولة التاجر:</div>
-                                          <div className="font-bold text-amber-300 font-mono">
-                                            {rule.commissionValue} {rule.commissionType === 'percentage' ? '%' : 'ج.م'}
-                                            <span className="text-[10px] text-slate-400 mr-1">({marketerCommissionAmount} ج.م)</span>
-                                          </div>
-                                        </div>
-                                      </div>
-                                    ) : (
-                                      <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-500 text-[11px]">
-                                        غير مشمول
-                                      </span>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
-                          ) : (
-                            <div className="p-3 rounded-xl bg-[#060d17] border border-amber-500/20 text-xs space-y-1 text-slate-300">
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">نظام الخصم الافتراضي:</span>
-                                <span className="font-bold text-emerald-400">
-                                  {code.discountValue} {code.discountType === 'percentage' ? '%' : 'ج.م'}
-                                </span>
-                              </div>
-                              <div className="flex justify-between">
-                                <span className="text-slate-400">عمولة التاجر الافتراضية:</span>
-                                <span className="font-bold text-amber-300">
-                                  {code.commissionValue} {code.commissionType === 'percentage' ? '%' : 'ج.م'}
-                                </span>
-                              </div>
-                              <p className="text-[11px] text-slate-500 pt-1">
-                                يمكنك الضغط على "تعديل" لتخصيص جدول المنتجات والنسب لكل منتج على حدة.
-                              </p>
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Actions */}
-                      <div className="flex items-center gap-2 pt-2 border-t border-amber-500/15">
-                        <button
-                          onClick={() => openEditPromo(code)}
-                          className="flex-1 py-2 rounded-xl bg-[#0f2542] hover:bg-[#163864] text-amber-200 text-xs font-bold border border-amber-500/30 flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-                        >
-                          <Edit className="w-3.5 h-3.5" />
-                          <span>تعديل البروفايل والنسب</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            if (confirm(`حذف كود وبروفايل التاجر "${code.marketerName} (${code.code})"?`)) {
-                              deletePromoCode(code.id);
-                            }
-                          }}
-                          className="p-2 rounded-xl bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 cursor-pointer transition-all"
-                          title="حذف البروفايل"
-                        >
-                          <Trash2 className="w-4 h-4" />
-                        </button>
-                      </div>
-
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-          </div>
-        )}
-
-        {/* TAB 5: SHIPPING RATES */}
+        {/* ==================== TAB 6: SHIPPING ==================== */}
         {activeTab === 'shipping' && (
-          <div className="space-y-6">
-            
-            {/* Free Shipping Threshold Setting */}
-            <div className="p-5 rounded-2xl bg-[#091526]/80 border border-amber-500/25 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div className="space-y-5">
+            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-sm sm:text-base font-black text-white">حد الشحن المجاني</h3>
-                <p className="text-xs text-slate-400">لو إجمالي مشتريات العميل وصلت لهذا الرقم، يحصل تلقائياً على شحن مجاني لكافة المحافظات</p>
+                <h3 className="text-sm sm:text-base font-bold text-[#0D2B55]">حد الشحن المجاني</h3>
+                <p className="text-xs text-slate-500">
+                  عند تجاوز مشتريات العميل هذا المبلغ يحصل على شحن مجاني تلقائياً
+                </p>
               </div>
-
               <div className="flex items-center gap-2">
                 <input
                   type="number"
                   value={freeShippingThreshold}
                   onChange={(e) => setFreeShippingThreshold(Number(e.target.value))}
-                  className="w-28 px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-mono font-black text-center text-base focus:border-amber-400 focus:outline-none"
+                  className="w-28 px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono font-bold text-center text-base focus:border-[#D4AF37] focus:outline-none"
                 />
-                <span className="text-xs font-bold text-slate-300">ج.م</span>
+                <span className="text-xs font-bold text-slate-500">ج.م</span>
               </div>
             </div>
 
-            {/* Governorates Table */}
-            <div className="p-5 rounded-2xl bg-[#091526]/80 border border-amber-500/25 space-y-4">
-              <h3 className="text-sm font-black text-white">تسعيرة الشحن لكل محافظة من محافظات مصر (27 محافظة):</h3>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm space-y-4">
+              <h3 className="text-sm font-bold text-[#0D2B55]">
+                تسعيرة الشحن لـ 27 محافظة:
+              </h3>
+              <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-2.5">
                 {governorates.map((gov) => (
-                  <div key={gov.id} className="p-3 rounded-xl bg-[#07111e] border border-amber-500/20 flex items-center justify-between">
-                    <div>
-                      <p className="text-xs font-bold text-white">{gov.nameAr}</p>
-                      <p className="text-[10px] text-slate-500">{gov.nameEn}</p>
+                  <div
+                    key={gov.id}
+                    className="p-2.5 sm:p-3 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/10 flex items-center justify-between gap-2"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-bold text-[#0D2B55] truncate">{gov.nameAr}</p>
+                      <p className="text-[10px] text-slate-400 truncate">{gov.nameEn}</p>
                     </div>
-                    
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1 shrink-0">
                       <input
                         type="number"
                         value={gov.cost}
                         onChange={(e) => updateGovernorateCost(gov.id, Number(e.target.value))}
-                        className="w-16 px-2 py-1 rounded bg-[#050b14] border border-amber-500/30 text-amber-300 text-xs font-mono font-bold text-center focus:border-amber-400 focus:outline-none"
+                        className="w-14 px-1.5 py-1 rounded-lg bg-white border border-[#0D2B55]/20 text-[#0D2B55] text-xs font-mono font-bold text-center focus:border-[#D4AF37] focus:outline-none"
                       />
-                      <span className="text-[10px] text-slate-400 font-bold">ج.م</span>
+                      <span className="text-[10px] text-slate-500">ج</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ==================== TAB 7: SETTINGS ==================== */}
+        {activeTab === 'settings' && (
+          <div className="space-y-5">
+            {/* WhatsApp */}
+            <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center shrink-0">
+                  <Phone className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-bold text-[#0D2B55]">
+                    رقم الواتساب الرسمي لخدمة العملاء
+                  </h4>
+                  <p className="text-xs text-slate-500">
+                    يظهر في الزر العائم وأسفل الموقع (Footer)
+                  </p>
+                </div>
+              </div>
+
+              {whatsAppSavedSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center gap-2">
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>تم حفظ وتحديث رقم الواتساب الرسمي بنجاح!</span>
+                </div>
+              )}
+
+              <form onSubmit={handleSaveWhatsApp} className="flex flex-col sm:flex-row gap-2.5">
+                <input
+                  type="tel"
+                  required
+                  value={tempWhatsApp}
+                  onChange={(e) => setTempWhatsApp(e.target.value)}
+                  placeholder="01012345678"
+                  className="flex-1 px-4 py-2.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono font-bold text-left focus:border-[#D4AF37] focus:outline-none"
+                  dir="ltr"
+                />
+                <button
+                  type="submit"
+                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Check className="w-4 h-4" />
+                  <span>حفظ الرقم</span>
+                </button>
+              </form>
+            </div>
+
+            {/* Social Media Links */}
+            <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-[#FBF3DC] text-[#0D2B55] border border-[#D4AF37]/40 flex items-center justify-center shrink-0">
+                  <Share2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h4 className="text-sm sm:text-base font-bold text-[#0D2B55]">
+                    حسابات السوشيال ميديا
+                  </h4>
+                  <p className="text-xs text-slate-500">تظهر كأيقونات في أسفل المتجر</p>
+                </div>
+              </div>
+
+              <form onSubmit={handleAddSocial} className="p-3.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/10 space-y-2.5">
+                {socialError && (
+                  <p className="text-xs text-red-600 font-semibold">{socialError}</p>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  <select
+                    value={newSocialPlatform}
+                    onChange={(e) => setNewSocialPlatform(e.target.value as SocialPlatform)}
+                    className="px-3 py-2 rounded-xl bg-white border border-[#0D2B55]/20 text-[#0D2B55] text-xs font-semibold focus:border-[#D4AF37] focus:outline-none"
+                  >
+                    {Object.entries(platformDisplayNames).map(([val, label]) => (
+                      <option key={val} value={val}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="text"
+                    value={newSocialUrl}
+                    onChange={(e) => setNewSocialUrl(e.target.value)}
+                    placeholder="https://instagram.com/..."
+                    className="px-3 py-2 rounded-xl bg-white border border-[#0D2B55]/20 text-[#0D2B55] text-xs text-left focus:border-[#D4AF37] focus:outline-none"
+                    dir="ltr"
+                  />
+                  <button
+                    type="submit"
+                    className="py-2 rounded-xl bg-[#0D2B55] text-white hover:text-[#D4AF37] text-xs font-bold cursor-pointer"
+                  >
+                    + إضافة الرابط
+                  </button>
+                </div>
+              </form>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {storeSettings.socialLinks.map((link) => (
+                  <div
+                    key={link.id}
+                    className="p-3 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/10 flex items-center justify-between gap-2"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <Globe className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold text-[#0D2B55]">
+                          {platformDisplayNames[link.platform] || link.platform}
+                        </div>
+                        <a
+                          href={link.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="text-[11px] text-slate-500 hover:text-[#0D2B55] truncate block text-left"
+                          dir="ltr"
+                        >
+                          {link.url}
+                        </a>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <a
+                        href={link.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="p-1.5 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55]"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (confirm('حذف الرابط؟')) {
+                            deleteSocialLink(link.id);
+                            showToast('تم حذف الرابط');
+                          }
+                        }}
+                        className="p-1.5 rounded-lg bg-red-50 text-red-500 border border-red-200 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 ))}
               </div>
             </div>
 
-          </div>
-        )}
-
-        {/* TAB 6: SETTINGS (WHATSAPP & SOCIAL MEDIA) */}
-        {activeTab === 'settings' && (
-          <div className="space-y-8">
-            
-            {/* Header info */}
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white">إعدادات التواصل وحسابات السوشيال ميديا</h3>
-              <p className="text-xs text-slate-400">
-                تحكم برقم الواتساب الرسمي لخدمة العملاء وروابط صفحاتك على مواقع التواصل الاجتماعي لتظهر لجميع عملائك
-              </p>
-            </div>
-
-            {/* SECTION 1: OFFICIAL WHATSAPP */}
-            <div className="p-6 rounded-2xl bg-[#091526]/90 border border-amber-500/30 space-y-4 shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 flex items-center justify-center">
-                  <Phone className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm sm:text-base font-black text-white">رقم الواتساب الرسمي لخدمة العملاء</h4>
-                  <p className="text-xs text-slate-400">
-                    هذا الرقم يظهر في الزر العائم، أسفل الموقع (Footer)، ورسائل تأكيد الطلب للعملاء
-                  </p>
-                </div>
-              </div>
-
-              {whatsAppSavedSuccess && (
-                <div className="p-3.5 rounded-xl bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-2">
-                  <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
-                  <span>تم حفظ وتحديث رقم الواتساب الرسمي بنجاح! تم ربطه مع كافة صفحات المتجر.</span>
-                </div>
-              )}
-
-              <form onSubmit={handleSaveWhatsApp} className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-                <div className="relative flex-1">
-                  <input
-                    type="tel"
-                    required
-                    value={tempWhatsApp}
-                    onChange={(e) => setTempWhatsApp(e.target.value)}
-                    placeholder="مثال: 01012345678"
-                    className="w-full px-4 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-base font-bold text-left focus:border-amber-400 focus:outline-none"
-                  />
-                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-500 text-xs font-mono">
-                    🇪🇬 مصر (+20)
-                  </span>
-                </div>
-
-                <button
-                  type="submit"
-                  className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-emerald-500 to-emerald-600 text-white font-black text-xs sm:text-sm hover:brightness-110 shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>حفظ رقم الواتساب</span>
-                </button>
-              </form>
-
-              {tempWhatsApp && (
-                <div className="pt-2 flex items-center gap-2 text-xs">
-                  <span className="text-slate-400">معاينة رابط الدردشة:</span>
-                  <a
-                    href={`https://wa.me/2${tempWhatsApp.replace(/\D/g, '')}?text=${encodeURIComponent('مرحباً، أود الاستفسار عن عطور بلو لوتس الملكية')}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-emerald-400 hover:text-emerald-300 font-mono underline flex items-center gap-1"
-                  >
-                    <span>فتح محادثة تجريبية على هذا الرقم</span>
-                    <ExternalLink className="w-3 h-3" />
-                  </a>
-                </div>
-              )}
-            </div>
-
-            {/* SECTION 2: SOCIAL MEDIA PLATFORMS */}
-            <div className="p-6 rounded-2xl bg-[#091526]/90 border border-amber-500/30 space-y-6 shadow-lg">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-400 border border-amber-500/30 flex items-center justify-center">
-                  <Share2 className="w-5 h-5" />
-                </div>
-                <div>
-                  <h4 className="text-sm sm:text-base font-black text-white">منصات ومواقع التواصل الاجتماعي</h4>
-                  <p className="text-xs text-slate-400">
-                    أضف روابط حساباتك الرسمية لتظهر كأيقونات تفاعلية في أسفل المتجر (Footer)
-                  </p>
-                </div>
-              </div>
-
-              {/* Add New Social Link Form */}
-              <form onSubmit={handleAddSocial} className="p-4 rounded-xl bg-[#050b14] border border-amber-500/20 space-y-3">
-                <div className="text-xs font-bold text-amber-300">إضافة رابط منصة جديدة:</div>
-                
-                {socialError && (
-                  <div className="p-2.5 rounded-lg bg-red-950/80 border border-red-500/40 text-red-300 text-xs flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                    <span>{socialError}</span>
-                  </div>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-slate-300 text-xs mb-1 font-bold">اختر المنصة:</label>
-                    <select
-                      value={newSocialPlatform}
-                      onChange={(e) => setNewSocialPlatform(e.target.value as SocialPlatform)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#0a182b] border border-amber-500/30 text-white text-xs font-bold focus:border-amber-400 focus:outline-none"
-                    >
-                      <option value="instagram">إنستغرام (Instagram)</option>
-                      <option value="facebook">فيسبوك (Facebook)</option>
-                      <option value="tiktok">تيك توك (TikTok)</option>
-                      <option value="whatsapp">واتساب (WhatsApp)</option>
-                      <option value="telegram">تيليجرام (Telegram)</option>
-                      <option value="youtube">يوتيوب (YouTube)</option>
-                      <option value="snapchat">سناب شات (Snapchat)</option>
-                      <option value="x">منصة X (تويتر سابقاً)</option>
-                    </select>
-                  </div>
-
-                  <div className="sm:col-span-2">
-                    <label className="block text-slate-300 text-xs mb-1 font-bold">رابط الصفحة أو الحساب:</label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={newSocialUrl}
-                        onChange={(e) => setNewSocialUrl(e.target.value)}
-                        placeholder="https://instagram.com/yourpage"
-                        className="flex-1 px-3 py-2 rounded-xl bg-[#0a182b] border border-amber-500/30 text-white font-mono text-xs text-left focus:border-amber-400 focus:outline-none"
-                      />
-                      <button
-                        type="submit"
-                        className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-xs hover:brightness-110 shrink-0 flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>إضافة الرابط</span>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </form>
-
-              {/* Active Social Media Links List */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <h5 className="text-xs font-bold text-slate-300">الروابط المضافة حالياً وتظهر لعملائك:</h5>
-                  <span className="text-[11px] text-amber-400 font-mono">
-                    {storeSettings?.socialLinks?.length || 0} منصات مضافة
-                  </span>
-                </div>
-
-                {(!storeSettings?.socialLinks || storeSettings.socialLinks.length === 0) ? (
-                  <div className="text-center py-8 bg-[#050b14] rounded-xl border border-dashed border-slate-700 space-y-1">
-                    <Share2 className="w-8 h-8 mx-auto text-slate-600 mb-1" />
-                    <p className="text-slate-400 text-xs">لا يوجد روابط سوشيال ميديا مضافة بعد</p>
-                    <p className="text-[11px] text-slate-600">أضف حساباتك أعلاه لتظهر للعملاء في الفوتر</p>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                    {storeSettings.socialLinks.map((link) => (
-                      <div
-                        key={link.id}
-                        className="p-3.5 rounded-xl bg-[#07111e] border border-amber-500/20 flex items-center justify-between gap-3 hover:border-amber-500/40 transition-colors"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <div className="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-400 border border-amber-500/20 flex items-center justify-center shrink-0">
-                            <Globe className="w-4 h-4" />
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-white">
-                              {platformDisplayNames[link.platform] || link.platform}
-                            </div>
-                            <a
-                              href={link.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="text-[11px] text-slate-400 hover:text-amber-300 font-mono truncate block text-left"
-                              dir="ltr"
-                            >
-                              {link.url}
-                            </a>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <a
-                            href={link.url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="p-2 rounded-lg bg-[#0f2542] hover:bg-[#163864] text-amber-300 border border-amber-500/20"
-                            title="فتح الرابط"
-                          >
-                            <ExternalLink className="w-3.5 h-3.5" />
-                          </a>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              if (confirm(`هل أنت متأكد من حذف رابط ${platformDisplayNames[link.platform]}؟`)) {
-                                deleteSocialLink(link.id);
-                              }
-                            }}
-                            className="p-2 rounded-lg bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 cursor-pointer"
-                            title="حذف الرابط"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-
-            </div>
-
-            {/* SECTION 3: SUPABASE CLOUD DATABASE SYNC */}
-            <div className="p-6 rounded-2xl bg-[#091526]/90 border border-amber-500/30 space-y-5 shadow-lg">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            {/* Supabase Cloud Settings */}
+            <div className="p-4 sm:p-6 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-purple-500/20 text-purple-400 border border-purple-500/30 flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-xl bg-[#EEF3FA] text-[#0D2B55] flex items-center justify-center shrink-0">
                     <Database className="w-5 h-5" />
                   </div>
                   <div>
-                    <h4 className="text-sm sm:text-base font-black text-white flex items-center gap-2">
-                      <span>ربط قاعدة بيانات سوبابيز السحابية (Supabase Cloud Sync)</span>
+                    <h4 className="text-sm sm:text-base font-bold text-[#0D2B55]">
+                      ربط قاعدة بيانات Supabase السحابية
                     </h4>
-                    <p className="text-xs text-slate-400">
-                      لربط المتجر مركزياً ومزامنة المنتجات والأوردرات والمسوقين لحظياً بين كافة الأجهزة وتليفونات العملاء
+                    <p className="text-xs text-slate-500">
+                      مزامنة لحظية للمنتجات والصور والأوردرات والبنرات بين كل الأجهزة
                     </p>
                   </div>
                 </div>
-
-                <div>
-                  {isCloudConnected ? (
-                    <span className="px-3 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                      <span>متصل سحابياً (Real-time Sync مفعّل)</span>
-                    </span>
-                  ) : (
-                    <span className="px-3 py-1.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5">
-                      <span className="w-2 h-2 rounded-full bg-amber-400"></span>
-                      <span>تخزين محلي (غير مربوط بسوبابيز بعد)</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {/* Instructions Callout */}
-              <div className="p-4 rounded-xl bg-[#050b14] border border-amber-500/20 space-y-2 text-xs">
-                <div className="font-bold text-amber-300">📌 خطوات الربط السريع المجاني (دقيقة واحدة):</div>
-                <ol className="list-decimal list-inside space-y-1.5 text-slate-300">
-                  <li>افتح موقع <a href="https://supabase.com" target="_blank" rel="noopener noreferrer" className="text-amber-400 underline font-bold">Supabase.com</a> وسجل بحساب GitHub الخاص بك، ثم أنشئ مشروعاً جديداً (New Project).</li>
-                  <li>من القائمة الجانبية في Supabase اضغط على <b>SQL Editor</b>، وافتح ملف <code className="text-amber-300">supabase_schema.sql</code> الموجود في مشروعك، وانسخ كل محتواه والصقه هناك ثم اضغط <b>Run</b> (يقوم بإنشاء الجداول فوراً).</li>
-                  <li>من <b>Project Settings → Data API</b>، انسخ <b>Project URL</b> ومفتاح <b>anon public key</b> وضعهما في الخانات التالية واضغط <b>ربط واختبار الاتصال</b>.</li>
-                </ol>
+                <span
+                  className={`px-3 py-1 rounded-full text-xs font-bold self-start sm:self-auto ${
+                    isCloudConnected
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border border-amber-200'
+                  }`}
+                >
+                  {isCloudConnected ? '● متصل سحابياً' : 'تخزين محلي'}
+                </span>
               </div>
 
               {supabaseTestMsg && (
                 <div
-                  className={`p-3.5 rounded-xl border text-xs font-bold flex items-center gap-2 ${
+                  className={`p-3 rounded-xl border text-xs font-semibold ${
                     supabaseTestMsg.success
-                      ? 'bg-emerald-950/80 border-emerald-500/40 text-emerald-300'
-                      : 'bg-red-950/80 border-red-500/40 text-red-300'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                      : 'bg-red-50 border-red-200 text-red-700'
                   }`}
                 >
-                  {supabaseTestMsg.success ? (
-                    <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
-                  )}
-                  <span>{supabaseTestMsg.text}</span>
+                  {supabaseTestMsg.text}
                 </div>
               )}
 
-              {/* Credentials Form */}
-              <form onSubmit={handleConnectSupabase} className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <label className="block text-slate-200 font-bold mb-1">
-                      Project URL (رابط المشروع):
-                    </label>
-                    <input
-                      type="url"
-                      required
-                      placeholder="https://xyzproject.supabase.co"
-                      value={supabaseUrlInput}
-                      onChange={(e) => setSupabaseUrlInput(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-xs focus:border-amber-400 focus:outline-none text-left"
-                      dir="ltr"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-slate-200 font-bold mb-1">
-                      Anon Public API Key (مفتاح الـ Anon):
-                    </label>
-                    <input
-                      type="password"
-                      required
-                      placeholder="eyJhbGciOiJIUzI1NiIsInR5cCI6..."
-                      value={supabaseKeyInput}
-                      onChange={(e) => setSupabaseKeyInput(e.target.value)}
-                      className="w-full px-3.5 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-xs focus:border-amber-400 focus:outline-none text-left"
-                      dir="ltr"
-                    />
-                  </div>
+              <form onSubmit={handleConnectSupabase} className="space-y-3 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  <input
+                    type="url"
+                    required
+                    placeholder="https://xyz.supabase.co"
+                    value={supabaseUrlInput}
+                    onChange={(e) => setSupabaseUrlInput(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono text-left focus:border-[#D4AF37] focus:outline-none"
+                    dir="ltr"
+                  />
+                  <input
+                    type="password"
+                    required
+                    placeholder="Supabase Publishable / Anon Key"
+                    value={supabaseKeyInput}
+                    onChange={(e) => setSupabaseKeyInput(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono text-left focus:border-[#D4AF37] focus:outline-none"
+                    dir="ltr"
+                  />
                 </div>
-
-                <div className="flex flex-wrap gap-2 pt-1">
+                <div className="flex flex-wrap gap-2">
                   <button
                     type="submit"
                     disabled={isTestingSupabase}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-purple-500 to-indigo-600 hover:from-purple-400 hover:to-indigo-500 text-white font-black text-xs shadow-md flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
+                    className="px-5 py-2.5 rounded-xl bg-[#0D2B55] text-white hover:text-[#D4AF37] font-bold cursor-pointer disabled:opacity-50"
                   >
-                    <Database className="w-4 h-4" />
-                    <span>{isTestingSupabase ? 'جاري فحص الاتصال...' : 'ربط واختبار الاتصال السحابي'}</span>
+                    {isTestingSupabase ? 'جاري الفحص...' : 'اختبار وحفظ الاتصال'}
                   </button>
-
                   {isCloudConnected && (
                     <button
                       type="button"
                       onClick={() => {
-                        if (confirm('هل ترغب في فصل الاتصال السحابي والعودة للتخزين المحلي؟')) {
+                        if (confirm('فصل الربط السحابي؟')) {
                           disconnectSupabase();
-                          setSupabaseTestMsg({ success: false, text: 'تم فصل الربط السحابي والعودة للوضع المحلي.' });
+                          setSupabaseTestMsg({ success: false, text: 'تم الفصل.' });
                         }
                       }}
-                      className="px-4 py-2.5 rounded-xl bg-red-950/60 hover:bg-red-900 text-red-300 border border-red-500/30 font-bold text-xs cursor-pointer transition-all"
+                      className="px-4 py-2.5 rounded-xl bg-red-50 text-red-600 border border-red-200 font-semibold cursor-pointer"
                     >
-                      فصل الربط السحابي
+                      فصل الربط
                     </button>
                   )}
                 </div>
               </form>
             </div>
-
           </div>
         )}
-
       </div>
 
-      {/* MODAL: CHANGE ADMIN PASSWORD */}
+      {/* ==================== MODAL: CHANGE PASSWORD ==================== */}
       {isChangePwdOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="relative w-full max-w-sm bg-[#0c1a2e] border border-amber-500/40 rounded-3xl p-6 shadow-2xl space-y-4 text-center">
-            <h3 className="text-base font-black text-white">تغيير كلمة مرور لوحة الأدمن</h3>
-            
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsChangePwdOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-[#0D2B55]/55 backdrop-blur-md flex items-center justify-center p-4"
+        >
+          <div className="animate-modal-in w-full max-w-sm bg-white border border-[#0D2B55]/15 rounded-3xl p-6 shadow-2xl space-y-4 text-center">
+            <h3 className="text-base font-bold text-[#0D2B55]">تغيير كلمة مرور الإدارة</h3>
             {pwdChangedSuccess ? (
-              <div className="p-4 bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs rounded-xl font-bold">
-                تم تغيير كلمة المرور بنجاح!
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-bold">
+                ✓ تم تحديث كلمة المرور بنجاح!
               </div>
             ) : (
-              <div className="space-y-3">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!newPassword.trim()) return;
+                  changeAdminPassword(newPassword);
+                  setPwdChangedSuccess(true);
+                  setTimeout(() => {
+                    setPwdChangedSuccess(false);
+                    setIsChangePwdOpen(false);
+                    setNewPassword('');
+                  }, 1500);
+                }}
+                className="space-y-3"
+              >
                 <input
-                  type="password"
-                  placeholder="أدخل كلمة المرور الجديدة..."
+                  type="text"
+                  required
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-xl bg-[#050b14] border border-amber-500/30 text-white text-center font-mono text-sm focus:border-amber-400 focus:outline-none"
+                  placeholder="كلمة المرور الجديدة"
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-center font-mono text-sm text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
                 />
-
                 <div className="flex gap-2">
                   <button
+                    type="button"
                     onClick={() => setIsChangePwdOpen(false)}
-                    className="w-1/3 py-2 rounded-xl bg-slate-800 text-slate-300 text-xs font-bold cursor-pointer"
+                    className="w-1/3 py-2.5 rounded-xl bg-slate-100 text-[#0D2B55] text-xs font-semibold cursor-pointer"
                   >
                     إلغاء
                   </button>
                   <button
-                    onClick={() => {
-                      if (newPassword.trim().length >= 4) {
-                        changeAdminPassword(newPassword);
-                        setPwdChangedSuccess(true);
-                        setTimeout(() => {
-                          setPwdChangedSuccess(false);
-                          setIsChangePwdOpen(false);
-                          setNewPassword('');
-                        }, 1500);
-                      } else {
-                        alert('يرجى إدخال كلمة مرور مكونة من 4 خانات على الأقل');
-                      }
-                    }}
-                    className="flex-1 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-black hover:brightness-110 cursor-pointer"
+                    type="submit"
+                    className="flex-1 py-2.5 rounded-xl bg-[#0D2B55] text-white hover:text-[#D4AF37] text-xs font-bold cursor-pointer"
                   >
-                    حفظ الكلمة الجديدة
+                    حفظ
                   </button>
                 </div>
-              </div>
+              </form>
             )}
           </div>
         </div>
       )}
 
-      {/* MODAL: ADD / EDIT PRODUCT */}
+      {/* ==================== MODAL: ADD / EDIT PRODUCT (With Gallery & Full Profile!) ==================== */}
       {isAddProductOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="relative w-full max-w-lg bg-[#0c1a2e] border border-amber-500/40 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl my-2 sm:my-8">
-            <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4">
-              <h3 className="text-lg font-black text-white">
-                {editingProduct ? 'تعديل بيانات المنتج' : 'إضافة منتج جديد'}
-              </h3>
-              <button
-                onClick={() => setIsAddProductOpen(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSaveProduct} className="space-y-4 text-right text-xs">
-              <div>
-                <label className="block text-slate-200 font-bold mb-1">اسم المنتج *</label>
-                <input
-                  type="text"
-                  required
-                  value={newProdName}
-                  onChange={(e) => setNewProdName(e.target.value)}
-                  placeholder="مثال: عطر لوتس آمون 100ml"
-                  className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-slate-200 font-bold mb-1">الاسم بالإنجليزية (اختياري)</label>
-                <input
-                  type="text"
-                  value={newProdNameEn}
-                  onChange={(e) => setNewProdNameEn(e.target.value)}
-                  placeholder="Royal Amun Lotus Extrait"
-                  className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none text-left"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAddProductOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-[#0D2B55]/55 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto"
+        >
+          <div className="animate-modal-in relative w-full max-w-2xl bg-[#FBF9F5] border border-[#0D2B55]/15 rounded-2xl sm:rounded-3xl shadow-2xl my-2 sm:my-6 max-h-[94vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="px-4 sm:px-6 py-4 bg-white border-b border-[#0D2B55]/10 shrink-0 space-y-3">
+              <div className="flex items-center justify-between">
                 <div>
-                  <label className="block text-slate-200 font-bold mb-1">التصنيف</label>
-                  <select
-                    value={newProdCategory}
-                    onChange={(e) => setNewProdCategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  >
-                    <option value="عطور ملكية">عطور ملكية</option>
-                    <option value="عناية فاخرة">عناية فاخرة</option>
-                    <option value="عناية بالبشرة">عناية بالبشرة</option>
-                    <option value="أجواء منزلية">أجواء منزلية</option>
-                  </select>
+                  <h3 className="text-base sm:text-lg font-bold text-[#0D2B55]">
+                    {editingProduct ? 'تعديل المنتج وبروفايله الكامل' : 'إضافة منتج جديد'}
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    يمكنك رفع أكثر من صورة وإضافة المكونات والاستخدامات وطريقة الاستخدام والتحذيرات
+                  </p>
                 </div>
-
-                <div>
-                  <label className="block text-slate-200 font-bold mb-1">الكمية بالمخزن (Stock) *</label>
-                  <input
-                    type="number"
-                    required
-                    min="0"
-                    value={newProdStock}
-                    onChange={(e) => setNewProdStock(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="p-3.5 rounded-2xl bg-[#050b14] border border-amber-500/25 space-y-3">
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-slate-200 font-bold mb-1">سعر البيع النهائي للعميل (ج.م) *</label>
-                    <input
-                      type="number"
-                      required
-                      min="1"
-                      value={newProdPrice}
-                      onChange={(e) => setNewProdPrice(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[#091526] border border-amber-500/30 text-amber-300 font-bold focus:border-amber-400 focus:outline-none"
-                    />
-                  </div>
-
-                  <div>
-                    <div className="flex items-center justify-between mb-1">
-                      <label className="block text-slate-200 font-bold">السعر قبل الخصم (اختياري)</label>
-                      {newProdOriginalPrice && (
-                        <button
-                          type="button"
-                          onClick={() => setNewProdOriginalPrice('')}
-                          className="text-[11px] text-red-400 hover:text-red-300 font-bold underline cursor-pointer"
-                        >
-                          إزالة الخصم
-                        </button>
-                      )}
-                    </div>
-                    <input
-                      type="number"
-                      min="0"
-                      placeholder="اتركه فارغاً بدون خصم"
-                      value={newProdOriginalPrice}
-                      onChange={(e) => setNewProdOriginalPrice(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#091526] border border-amber-500/30 text-slate-200 focus:border-amber-400 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                {/* Live Discount Status Preview */}
-                {(() => {
-                  const orig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
-                  const sell = Number(newProdPrice);
-                  if (orig > sell && sell > 0) {
-                    const pct = Math.round(((orig - sell) / orig) * 100);
-                    return (
-                      <div className="p-2.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-between">
-                        <span>✓ خصم المنصة مُفعّل: خصم {pct}% (توفير {orig - sell} ج.م للعميل)</span>
-                        <button
-                          type="button"
-                          onClick={() => setNewProdOriginalPrice('')}
-                          className="px-2 py-0.5 rounded bg-red-950/80 text-red-300 border border-red-500/30 hover:bg-red-900 cursor-pointer"
-                        >
-                          شيل الخصم
-                        </button>
-                      </div>
-                    );
-                  }
-                  if (orig > 0 && orig <= sell) {
-                    return (
-                      <div className="p-2 rounded-xl bg-amber-950/60 border border-amber-500/40 text-amber-300 text-[11px] font-bold">
-                        ⚠️ لتفعيل الخصم، اجعل &quot;السعر قبل الخصم&quot; أكبر من &quot;سعر البيع&quot; (حالياً لن يظهر خصم).
-                      </div>
-                    );
-                  }
-                  return (
-                    <div className="text-[11px] text-slate-400">
-                      بدون خصم مباشر على المنتج — العميل سيدفع {sell || 0} ج.م (ويظل البرومو كود شغالاً عند الطلب).
-                    </div>
-                  );
-                })()}
-              </div>
-
-              <div>
-                <label className="block text-slate-200 font-bold mb-1">صورة المنتج *</label>
-                
-                <div className="space-y-2">
-                  {/* Image Preview */}
-                  {newProdImage && (
-                    <div className="relative w-28 h-28 rounded-xl overflow-hidden border-2 border-amber-400/80 bg-slate-900 mx-auto group shadow-md">
-                      <img
-                        src={newProdImage}
-                        alt="Product preview"
-                        className="w-full h-full object-cover"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setNewProdImage('')}
-                        className="absolute inset-0 bg-red-950/80 text-red-300 opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs font-bold transition-opacity cursor-pointer"
-                      >
-                        إزالة الصورة
-                      </button>
-                    </div>
-                  )}
-
-                  {/* Device File Upload Picker */}
-                  <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-amber-500/40 hover:border-amber-400 rounded-xl bg-[#050b14] cursor-pointer transition-colors group">
-                    <Upload className="w-5 h-5 text-amber-400 group-hover:scale-110 transition-transform mb-1" />
-                    <span className="text-xs font-bold text-amber-300">
-                      اضغط لاختيار صورة من جهازك / موبايلك
-                    </span>
-                    <span className="text-[10px] text-slate-500 mt-0.5">
-                      يتم ضغط الصورة تلقائياً لتناسب التخزين وسرعة التصفح
-                    </span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleImageFileChange}
-                      className="hidden"
-                    />
-                  </label>
-
-                  {/* Or Direct Image Link Input */}
-                  <div>
-                    <input
-                      type="url"
-                      value={newProdImage.startsWith('data:') ? '' : newProdImage}
-                      onChange={(e) => setNewProdImage(e.target.value)}
-                      placeholder="أو ضع رابط صورة خارجي اختياري (URL)..."
-                      className="w-full px-3 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/20 text-slate-300 text-[11px] focus:border-amber-400 focus:outline-none text-left"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-slate-200 font-bold mb-1">وصف المنتج ومكوناته *</label>
-                <textarea
-                  rows={3}
-                  required
-                  value={newProdDesc}
-                  onChange={(e) => setNewProdDesc(e.target.value)}
-                  placeholder="مزيج فاخر من مستخلصات اللوتس وعنبر الملوك..."
-                  className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
                 <button
                   type="button"
                   onClick={() => setIsAddProductOpen(false)}
-                  className="w-1/3 py-2.5 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-bold cursor-pointer"
+                  className="p-1.5 rounded-full text-slate-400 hover:text-[#0D2B55] hover:bg-[#F8F5EE] cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              {/* Modal Section Tabs */}
+              <div className="grid grid-cols-2 gap-1.5 bg-[#F8F5EE] p-1 rounded-xl">
+                <button
+                  type="button"
+                  onClick={() => setProductModalTab('basic')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    productModalTab === 'basic'
+                      ? 'bg-[#0D2B55] text-white shadow-sm'
+                      : 'text-[#0D2B55]/75 hover:bg-white'
+                  }`}
+                >
+                  1. البيانات، الصور، والسعر
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setProductModalTab('profile')}
+                  className={`py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                    productModalTab === 'profile'
+                      ? 'bg-[#0D2B55] text-white shadow-sm'
+                      : 'text-[#0D2B55]/75 hover:bg-white'
+                  }`}
+                >
+                  2. الوصف، الاستخدامات، والتحذير
+                </button>
+              </div>
+            </div>
+
+            <form
+              onSubmit={handleSaveProduct}
+              className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4 text-right text-xs"
+            >
+              {productModalTab === 'basic' ? (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[#0D2B55] font-bold mb-1">اسم المنتج *</label>
+                      <input
+                        type="text"
+                        required
+                        value={newProdName}
+                        onChange={(e) => setNewProdName(e.target.value)}
+                        placeholder="مثال: Moisturizing Cream 30ml"
+                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#0D2B55]/15 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[#0D2B55] font-bold mb-1">
+                        الاسم الفرعي / الإنجليزي (اختياري)
+                      </label>
+                      <input
+                        type="text"
+                        value={newProdNameEn}
+                        onChange={(e) => setNewProdNameEn(e.target.value)}
+                        placeholder="With Cica & Panthenol"
+                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#0D2B55]/15 text-[#0D2B55] text-left focus:border-[#D4AF37] focus:outline-none"
+                        dir="ltr"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[#0D2B55] font-bold mb-1">التصنيف *</label>
+                      <select
+                        value={newProdCategory}
+                        onChange={(e) => setNewProdCategory(e.target.value)}
+                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#0D2B55]/15 text-[#0D2B55] font-semibold focus:border-[#D4AF37] focus:outline-none"
+                      >
+                        {ADMIN_PRODUCT_CATEGORIES.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[#0D2B55] font-bold mb-1">الكمية بالمخزن *</label>
+                      <input
+                        type="number"
+                        required
+                        min="0"
+                        value={newProdStock}
+                        onChange={(e) => setNewProdStock(Number(e.target.value))}
+                        className="w-full px-3 py-2.5 rounded-xl bg-white border border-[#0D2B55]/15 text-[#0D2B55] font-bold focus:border-[#D4AF37] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Price & Optional Discount */}
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#0D2B55]/10 space-y-2.5">
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-[#0D2B55] font-bold mb-1">
+                          سعر البيع النهائي (ج.م) *
+                        </label>
+                        <input
+                          type="number"
+                          required
+                          min="1"
+                          value={newProdPrice}
+                          onChange={(e) => setNewProdPrice(Number(e.target.value))}
+                          className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] font-bold focus:border-[#D4AF37] focus:outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="block text-[#0D2B55] font-bold">
+                            السعر قبل الخصم
+                          </label>
+                          {newProdOriginalPrice && (
+                            <button
+                              type="button"
+                              onClick={() => setNewProdOriginalPrice('')}
+                              className="text-[11px] text-red-600 hover:underline font-bold cursor-pointer"
+                            >
+                              إزالة الخصم
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="number"
+                          min="0"
+                          placeholder="اتركه فارغاً بدون خصم"
+                          value={newProdOriginalPrice}
+                          onChange={(e) => setNewProdOriginalPrice(e.target.value)}
+                          className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    {(() => {
+                      const orig = newProdOriginalPrice.trim() ? Number(newProdOriginalPrice) : 0;
+                      const sell = Number(newProdPrice);
+                      if (orig > sell && sell > 0) {
+                        const pct = Math.round(((orig - sell) / orig) * 100);
+                        return (
+                          <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex items-center justify-between">
+                            <span>
+                              ✓ خصم المنصة مُفعّل: خصم {pct}% (توفير {orig - sell} ج.م)
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setNewProdOriginalPrice('')}
+                              className="px-2 py-0.5 rounded bg-red-100 text-red-700 cursor-pointer"
+                            >
+                              شيل الخصم
+                            </button>
+                          </div>
+                        );
+                      }
+                      if (orig > 0 && orig <= sell) {
+                        return (
+                          <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                            ⚠️ اجعل &quot;السعر قبل الخصم&quot; أكبر من &quot;سعر البيع&quot; لتفعيل الخصم.
+                          </div>
+                        );
+                      }
+                      return (
+                        <p className="text-[11px] text-slate-400">
+                          بدون خصم مباشر — ويظل خصم البرومو كود شغالاً عند إتمام الطلب.
+                        </p>
+                      );
+                    })()}
+                  </div>
+
+                  {/* MULTI-IMAGE GALLERY MANAGER */}
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#0D2B55]/10 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-[#0D2B55] flex items-center gap-1.5">
+                        <ImageIcon className="w-4 h-4 text-[#D4AF37]" />
+                        <span>صور المنتج ({newProdImages.length}) — يمكنك إضافة أكثر من صورة</span>
+                      </span>
+                    </div>
+
+                    {newProdImages.length > 0 && (
+                      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+                        {newProdImages.map((imgUrl, idx) => (
+                          <div
+                            key={`${imgUrl.slice(0, 30)}-${idx}`}
+                            className={`relative aspect-square rounded-xl overflow-hidden border-2 bg-[#F8F5EE] group ${
+                              idx === 0 ? 'border-[#D4AF37]' : 'border-[#0D2B55]/10'
+                            }`}
+                          >
+                            <img src={imgUrl} alt="" className="w-full h-full object-cover" />
+                            {idx === 0 && (
+                              <span className="absolute top-1 right-1 px-1.5 py-0.5 rounded bg-[#0D2B55] text-[#D4AF37] text-[9px] font-bold flex items-center gap-0.5">
+                                <Star className="w-2.5 h-2.5 fill-[#D4AF37]" />
+                                رئيسية
+                              </span>
+                            )}
+                            <div className="absolute inset-x-0 bottom-0 p-1 bg-black/55 flex items-center justify-between gap-1">
+                              {idx > 0 ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleMakeCoverImage(idx)}
+                                  className="text-[9px] text-white font-bold px-1.5 py-0.5 rounded bg-[#0D2B55]/90 cursor-pointer"
+                                >
+                                  اجعلها رئيسية
+                                </button>
+                              ) : (
+                                <span />
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveProductImage(idx)}
+                                className="p-0.5 rounded bg-red-600 text-white cursor-pointer"
+                                title="حذف الصورة"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <label className="flex flex-col items-center justify-center p-3.5 border-2 border-dashed border-[#0D2B55]/20 hover:border-[#D4AF37] rounded-xl bg-[#FBF9F5] cursor-pointer transition-colors">
+                      <Upload className="w-5 h-5 text-[#0D2B55] mb-1" />
+                      <span className="font-bold text-[#0D2B55]">
+                        {isUploadingProdImg
+                          ? 'جاري ضغط وإضافة الصور...'
+                          : 'اضغط لاختيار صورة أو عدة صور معاً'}
+                      </span>
+                      <span className="text-[10px] text-slate-400 mt-0.5">
+                        يتم ضغط الصور تلقائياً للسرعة والمزامنة السحابية
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        onChange={handleProductImagesUpload}
+                        className="hidden"
+                      />
+                    </label>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="url"
+                        value={newImageUrlInput}
+                        onChange={(e) => setNewImageUrlInput(e.target.value)}
+                        placeholder="أو أضف رابط صورة (URL)..."
+                        className="flex-1 px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] text-left focus:border-[#D4AF37] focus:outline-none"
+                        dir="ltr"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddImageUrl}
+                        className="px-3.5 py-2 rounded-xl bg-[#EEF3FA] hover:bg-[#0D2B55] text-[#0D2B55] hover:text-white font-bold cursor-pointer transition-colors"
+                      >
+                        + إضافة
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3.5">
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#0D2B55]/10 space-y-1.5">
+                    <label className="font-bold text-[#0D2B55] flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <span>وصف المنتج *</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      required
+                      value={newProdDesc}
+                      onChange={(e) => setNewProdDesc(e.target.value)}
+                      placeholder="وصف واضح ومختصر لمميزات المنتج..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#A7C4A0]/50 space-y-1.5">
+                    <label className="font-bold text-[#3F5D3A] flex items-center gap-1.5">
+                      <Leaf className="w-3.5 h-3.5 text-[#5F7D59]" />
+                      <span>المكونات الفعالة (Ingredients)</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={newProdIngredients}
+                      onChange={(e) => setNewProdIngredients(e.target.value)}
+                      placeholder="مثال: Alpha Arbutin 2%, Niacinamide 5%, Cica, Panthenol, خلاصة زهرة اللوتس..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#A7C4A0]/40 text-[#0D2B55] focus:border-[#5F7D59] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#0D2B55]/10 space-y-1.5">
+                    <label className="font-bold text-[#0D2B55] flex items-center gap-1.5">
+                      <Sparkles className="w-3.5 h-3.5 text-[#D4AF37]" />
+                      <span>الاستخدامات والفوائد (المستخدمات)</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={newProdUses}
+                      onChange={(e) => setNewProdUses(e.target.value)}
+                      placeholder="مثال: ترطيب عميق للبشرة الجافة، تهدئة الاحمرار، تهيئة البشرة قبل الميكب..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-white border border-[#0D2B55]/10 space-y-1.5">
+                    <label className="font-bold text-[#0D2B55] flex items-center gap-1.5">
+                      <Droplets className="w-3.5 h-3.5 text-[#0D2B55]" />
+                      <span>طريقة الاستخدام</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={newProdHowToUse}
+                      onChange={(e) => setNewProdHowToUse(e.target.value)}
+                      placeholder="مثال: يُوضع صباحاً ومساءً على بشرة نظيفة وجافة مع تدليك لطيف..."
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/15 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+                    <label className="font-bold text-amber-900 flex items-center gap-1.5">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
+                      <span>تحذيرات وإرشادات الأمان</span>
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={newProdWarnings}
+                      onChange={(e) => setNewProdWarnings(e.target.value)}
+                      placeholder="مثال: للاستخدام الخارجي فقط. يُتجنب ملامسة العينين..."
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-amber-200 text-[#0D2B55] focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Sticky Footer */}
+              <div className="flex gap-2 pt-3 border-t border-[#0D2B55]/10">
+                <button
+                  type="button"
+                  onClick={() => setIsAddProductOpen(false)}
+                  className="w-1/3 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0D2B55] font-semibold cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black shadow-md hover:brightness-110 cursor-pointer"
+                  disabled={isUploadingProdImg}
+                  className="flex-1 py-3 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-bold shadow-md cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
                 >
-                  حفظ المنتج
+                  <Check className="w-4 h-4" />
+                  <span>حفظ المنتج</span>
                 </button>
               </div>
             </form>
@@ -2175,200 +2274,206 @@ export default function AdminDashboard() {
         </div>
       )}
 
-      {/* MODAL: ADD / EDIT PROMO CODE & MARKETER PROFILE MATRIX */}
+      {/* ==================== MODAL: ADD / EDIT / COPY PROMO & SALES PROFILE ==================== */}
       {isAddPromoOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto">
-          <div className="relative w-full max-w-3xl bg-[#0c1a2e] border border-amber-500/40 rounded-2xl sm:rounded-3xl p-4 sm:p-7 shadow-2xl my-2 sm:my-6 max-h-[94vh] flex flex-col">
-            
-            {/* Modal Header */}
-            <div className="flex items-center justify-between pb-4 border-b border-amber-500/20 mb-4 shrink-0">
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setIsAddPromoOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-[#0D2B55]/55 backdrop-blur-md flex items-start sm:items-center justify-center p-2 sm:p-4 overflow-y-auto"
+        >
+          <div className="animate-modal-in relative w-full max-w-3xl bg-[#FBF9F5] border border-[#0D2B55]/15 rounded-2xl sm:rounded-3xl p-4 sm:p-6 shadow-2xl my-2 sm:my-6 max-h-[94vh] flex flex-col">
+            <div className="flex items-center justify-between pb-3.5 border-b border-[#0D2B55]/10 mb-4 shrink-0">
               <div>
-                <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                  <Users className="w-5 h-5 text-amber-400" />
-                  <span>{editingPromo ? 'تعديل بروفايل التاجر وجدول المنتجات' : 'إنشاء بروفايل تاجر / سيلز جديد'}</span>
+                <h3 className="text-base sm:text-lg font-bold text-[#0D2B55] flex items-center gap-2">
+                  <Users className="w-5 h-5 text-[#D4AF37]" />
+                  <span>
+                    {editingPromo
+                      ? 'تعديل بروفايل المندوب وجدول المنتجات'
+                      : 'إنشاء بروفايل مندوب / سيلز جديد'}
+                  </span>
                 </h3>
-                <p className="text-xs text-slate-400 mt-0.5">
-                  حدد كود التاجر وبياناته، ثم حدد لكل منتج الخصم للعميل وعمولة التاجر
-                </p>
+                {copiedFromLabel && (
+                  <p className="text-[11px] text-emerald-700 font-bold mt-0.5">
+                    ✓ تم نسخ جدول الخصومات والعمولات من: {copiedFromLabel} — أدخل فقط بيانات المندوب الجديد!
+                  </p>
+                )}
               </div>
               <button
+                type="button"
                 onClick={() => setIsAddPromoOpen(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer bg-slate-800/50 hover:bg-slate-800"
+                className="p-1.5 rounded-full text-slate-400 hover:text-[#0D2B55] hover:bg-white cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Modal Form Scrollable Area */}
-            <form onSubmit={handleSavePromoCode} className="space-y-5 text-right text-xs overflow-y-auto pr-1">
-              
-              {/* SECTION 1: Marketer & Code Basic Info */}
-              <div className="bg-[#07111e] p-4 rounded-2xl border border-amber-500/20 space-y-3">
-                <div className="text-xs font-black text-amber-300 pb-1 border-b border-amber-500/15">
-                  1. البيانات الأساسية للتاجر / السيلز
+            <form
+              onSubmit={handleSavePromoCode}
+              className="space-y-4 text-right text-xs overflow-y-auto pr-0.5"
+            >
+              {/* 1-Click Copy Rules Selector */}
+              {!editingPromo && promoCodes.length > 0 && (
+                <div className="p-3 rounded-2xl bg-[#FBF3DC]/70 border border-[#D4AF37]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <span className="font-bold text-[#0D2B55] flex items-center gap-1.5">
+                    <Copy className="w-4 h-4 text-[#0D2B55]" />
+                    <span>انسخ الخصومات والعمولات من مندوب حالي:</span>
+                  </span>
+                  <select
+                    defaultValue=""
+                    onChange={(e) => {
+                      if (e.target.value) handleCopyRulesFromDropdown(e.target.value);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-white border border-[#D4AF37]/60 text-[#0D2B55] font-semibold focus:outline-none"
+                  >
+                    <option value="">اختر مندوباً للنسخ منه...</option>
+                    {promoCodes.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.marketerName} ({p.code})
+                      </option>
+                    ))}
+                  </select>
                 </div>
+              )}
 
+              {/* Basic Rep Data */}
+              <div className="bg-white p-4 rounded-2xl border border-[#0D2B55]/10 space-y-3">
+                <div className="text-xs font-bold text-[#0D2B55] pb-1.5 border-b border-[#0D2B55]/8">
+                  1. بيانات المندوب / الكود
+                </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div>
-                    <label className="block text-slate-200 font-bold mb-1">كود الخصم (Promo Code) *</label>
+                    <label className="block text-[#0D2B55] font-bold mb-1">كود الخصم *</label>
                     <input
                       type="text"
                       required
                       value={newCodeStr}
                       onChange={(e) => setNewCodeStr(e.target.value.toUpperCase())}
-                      placeholder="مثال: AHMED10"
-                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-amber-300 font-mono font-bold uppercase focus:border-amber-400 focus:outline-none"
+                      placeholder="مثال: SARA15"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono font-bold uppercase focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-slate-200 font-bold mb-1">اسم التاجر / السيلز *</label>
+                    <label className="block text-[#0D2B55] font-bold mb-1">اسم المندوب *</label>
                     <input
                       type="text"
                       required
                       value={newCodeMarketer}
                       onChange={(e) => setNewCodeMarketer(e.target.value)}
-                      placeholder="مثال: أحمد عبد الله"
-                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                      placeholder="مثال: سارة أحمد"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-slate-200 font-bold mb-1">رقم هاتف التاجر (كداتا واتساب) *</label>
+                    <label className="block text-[#0D2B55] font-bold mb-1">رقم الهاتف *</label>
                     <input
                       type="tel"
                       required
                       value={newCodePhone}
                       onChange={(e) => setNewCodePhone(e.target.value)}
                       placeholder="010xxxxxxxx"
-                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white font-mono text-left focus:border-amber-400 focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] font-mono text-left focus:border-[#D4AF37] focus:outline-none"
+                      dir="ltr"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-slate-200 font-bold mb-1">الحد الأقصى لعدد مرات استخدام الكود *</label>
+                    <label className="block text-[#0D2B55] font-bold mb-1">الحد الأقصى للاستخدام *</label>
                     <input
                       type="number"
                       required
                       min={1}
                       value={newCodeMaxUses}
                       onChange={(e) => setNewCodeMaxUses(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
-
                   <div>
-                    <label className="block text-slate-200 font-bold mb-1">تاريخ انتهاء صلاحية الكود *</label>
+                    <label className="block text-[#0D2B55] font-bold mb-1">تاريخ الانتهاء *</label>
                     <input
                       type="date"
                       required
                       value={newCodeExpiry}
                       onChange={(e) => setNewCodeExpiry(e.target.value)}
-                      className="w-full px-3 py-2 rounded-xl bg-[#050b14] border border-amber-500/30 text-white focus:border-amber-400 focus:outline-none"
+                      className="w-full px-3 py-2 rounded-xl bg-[#FBF9F5] border border-[#0D2B55]/20 text-[#0D2B55] focus:border-[#D4AF37] focus:outline-none"
                     />
                   </div>
                 </div>
               </div>
 
-              {/* SECTION 2: PRODUCT MATRIX (Per-Product Discount & Commission) */}
-              <div className="bg-[#07111e] p-4 rounded-2xl border border-amber-500/25 space-y-3.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-amber-500/20">
-                  <div>
-                    <div className="text-xs sm:text-sm font-black text-amber-300 flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-amber-400" />
-                      <span>2. جدول المنتجات والنسب (خصم العميل وعمولة السيلز لكل منتج)</span>
-                    </div>
-                    <div className="text-[11px] text-slate-400 mt-0.5">
-                      يمكنك تحديد الخصم والعمولة لكل منتج على حدة أو استخدام التطبيق السريع لجميع المنتجات
-                    </div>
-                  </div>
+              {/* Matrix Section */}
+              <div className="bg-white p-4 rounded-2xl border border-[#0D2B55]/10 space-y-3">
+                <div className="text-xs font-bold text-[#0D2B55] flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-[#D4AF37]" />
+                  <span>2. جدول المنتجات والنسب (خصم العميل وعمولة المندوب لكل منتج)</span>
                 </div>
 
-                {/* Quick-Fill Toolbar */}
-                <div className="p-3 rounded-xl bg-[#0a182b] border border-amber-500/30 space-y-2">
-                  <div className="text-[11px] font-bold text-amber-300">
-                    ⚡ تطبيق سريع لنسبة موحدة على كافة المنتجات:
+                {/* Quick Fill */}
+                <div className="p-3 rounded-xl bg-[#EEF3FA]/70 border border-[#0D2B55]/10 space-y-2">
+                  <div className="text-[11px] font-bold text-[#0D2B55]">
+                    تطبيق سريع لنسبة موحدة على الكل:
                   </div>
-                  
-                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 items-center">
-                    {/* Customer Discount Input */}
+                  <div className="grid grid-cols-1 sm:grid-cols-5 gap-2">
                     <div className="sm:col-span-2 flex gap-1">
                       <input
                         type="number"
                         min={0}
-                        placeholder="خصم العميل"
                         value={quickCustomerDiscountValue}
                         onChange={(e) => setQuickCustomerDiscountValue(Number(e.target.value))}
-                        className="w-1/2 px-2.5 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-emerald-300 font-bold text-center focus:outline-none"
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-white border border-[#0D2B55]/15 text-emerald-700 font-bold text-center"
                       />
                       <select
                         value={quickCustomerDiscountType}
-                        onChange={(e) => setQuickCustomerDiscountType(e.target.value as 'percentage' | 'fixed')}
-                        className="w-1/2 px-2 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-white font-bold text-center focus:outline-none"
+                        onChange={(e) =>
+                          setQuickCustomerDiscountType(e.target.value as 'percentage' | 'fixed')
+                        }
+                        className="w-1/2 px-1 py-1.5 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55] text-center"
                       >
-                        <option value="percentage">نسبة مئوية (%)</option>
-                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                        <option value="percentage">خصم %</option>
+                        <option value="fixed">خصم ج.م</option>
                       </select>
                     </div>
-
-                    {/* Marketer Commission Input */}
                     <div className="sm:col-span-2 flex gap-1">
                       <input
                         type="number"
                         min={0}
-                        placeholder="عمولة التاجر"
                         value={quickMarketerCommissionValue}
                         onChange={(e) => setQuickMarketerCommissionValue(Number(e.target.value))}
-                        className="w-1/2 px-2.5 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-amber-300 font-bold text-center focus:outline-none"
+                        className="w-1/2 px-2 py-1.5 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55] font-bold text-center"
                       />
                       <select
                         value={quickMarketerCommissionType}
-                        onChange={(e) => setQuickMarketerCommissionType(e.target.value as 'percentage' | 'fixed')}
-                        className="w-1/2 px-2 py-1.5 rounded-lg bg-[#050b14] border border-amber-500/30 text-white font-bold text-center focus:outline-none"
+                        onChange={(e) =>
+                          setQuickMarketerCommissionType(e.target.value as 'percentage' | 'fixed')
+                        }
+                        className="w-1/2 px-1 py-1.5 rounded-lg bg-white border border-[#0D2B55]/15 text-[#0D2B55] text-center"
                       >
-                        <option value="percentage">نسبة مئوية (%)</option>
-                        <option value="fixed">مبلغ ثابت (ج.م)</option>
+                        <option value="percentage">عمولة %</option>
+                        <option value="fixed">عمولة ج.م</option>
                       </select>
                     </div>
-
-                    {/* Apply Button */}
                     <button
                       type="button"
                       onClick={handleApplyQuickRulesToAll}
-                      className="sm:col-span-1 py-1.5 px-3 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs cursor-pointer shadow transition-all text-center"
+                      className="sm:col-span-1 py-1.5 px-2 rounded-lg bg-[#0D2B55] text-[#D4AF37] font-bold cursor-pointer"
                     >
-                      تطبيق على الكل
+                      تطبيق
                     </button>
                   </div>
                 </div>
 
                 {/* Product Rules List */}
-                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-1">
-                  {(newCodeProductRules.length > 0
-                    ? newCodeProductRules
-                    : products.map((p) => ({
-                        productId: p.id,
-                        productName: p.name,
-                        productPrice: p.price,
-                        discountType: 'percentage' as const,
-                        discountValue: 10,
-                        commissionType: 'percentage' as const,
-                        commissionValue: 15,
-                        isEnabled: true,
-                      }))
-                  ).map((rule) => {
-                    const matchedProduct = products.find((p) => p.id === rule.productId);
-                    const prodPrice = matchedProduct?.price || rule.productPrice;
-
-                    const customerDiscountAmount =
+                <div className="space-y-2 max-h-72 overflow-y-auto pr-0.5">
+                  {newCodeProductRules.map((rule) => {
+                    const matched = products.find((p) => p.id === rule.productId);
+                    const prodPrice = matched?.price || rule.productPrice;
+                    const discAmt =
                       rule.discountType === 'percentage'
                         ? Math.round((prodPrice * (rule.discountValue || 0)) / 100)
                         : rule.discountValue || 0;
-                    const finalCustomerPrice = Math.max(0, prodPrice - customerDiscountAmount);
-
-                    const marketerCommissionAmount =
+                    const commAmt =
                       rule.commissionType === 'percentage'
                         ? Math.round((prodPrice * (rule.commissionValue || 0)) / 100)
                         : rule.commissionValue || 0;
@@ -2376,16 +2481,14 @@ export default function AdminDashboard() {
                     return (
                       <div
                         key={rule.productId}
-                        className={`p-3 rounded-xl border transition-all ${
+                        className={`p-2.5 rounded-xl border transition-all ${
                           rule.isEnabled
-                            ? 'bg-[#091526] border-amber-500/30'
-                            : 'bg-[#050a12] border-slate-800 opacity-60'
+                            ? 'bg-[#FBF9F5] border-[#0D2B55]/12'
+                            : 'bg-slate-50 border-slate-200 opacity-55'
                         }`}
                       >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                          
-                          {/* Product Info & Checkbox */}
-                          <div className="flex items-center gap-3 sm:w-2/5">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-2.5 sm:w-2/5 min-w-0">
                             <input
                               type="checkbox"
                               checked={rule.isEnabled}
@@ -2394,38 +2497,33 @@ export default function AdminDashboard() {
                                   isEnabled: e.target.checked,
                                 })
                               }
-                              className="w-4 h-4 rounded text-amber-500 focus:ring-0 cursor-pointer"
-                              title="تضمين هذا المنتج في العرض"
+                              className="w-4 h-4 accent-[#0D2B55] shrink-0 cursor-pointer"
                             />
-
-                            {matchedProduct?.image && (
-                              <div className="relative w-10 h-10 rounded-lg overflow-hidden border border-amber-500/20 shrink-0">
-                                <Image
-                                  src={matchedProduct.image}
-                                  alt={rule.productName}
-                                  fill
-                                  sizes="40px"
-                                  className="object-cover"
-                                />
-                              </div>
+                            {matched?.image && (
+                              <img
+                                src={matched.image}
+                                alt=""
+                                className="w-9 h-9 rounded-lg object-cover border border-[#0D2B55]/10 shrink-0"
+                              />
                             )}
-
                             <div className="min-w-0">
-                              <div className="font-bold text-white truncate text-xs">{rule.productName}</div>
-                              <div className="text-[11px] text-slate-400 font-mono">
-                                السعر: <span className="text-amber-300 font-bold">{prodPrice} ج.م</span>
+                              <div className="font-bold text-[#0D2B55] truncate text-xs">
+                                {rule.productName}
+                              </div>
+                              <div className="text-[10px] text-slate-500 font-mono">
+                                {prodPrice} ج.م
                               </div>
                             </div>
                           </div>
 
-                          {/* Customer Discount & Marketer Commission Controls */}
                           {rule.isEnabled ? (
                             <div className="grid grid-cols-2 gap-2 sm:w-3/5">
-                              {/* Customer Discount */}
-                              <div className="p-2 rounded-lg bg-[#050b14] border border-emerald-500/25 space-y-1">
-                                <div className="flex justify-between items-center text-[10px]">
-                                  <span className="text-emerald-300 font-bold">خصم العميل:</span>
-                                  <span className="text-slate-400 font-mono">سعر: {finalCustomerPrice} ج.م</span>
+                              <div className="p-2 rounded-lg bg-white border border-emerald-200 space-y-1">
+                                <div className="flex justify-between text-[10px]">
+                                  <span className="text-emerald-700 font-bold">خصم العميل</span>
+                                  <span className="text-slate-400 font-mono">
+                                    {Math.max(0, prodPrice - discAmt)}ج
+                                  </span>
                                 </div>
                                 <div className="flex gap-1">
                                   <input
@@ -2437,7 +2535,7 @@ export default function AdminDashboard() {
                                         discountValue: Number(e.target.value),
                                       })
                                     }
-                                    className="w-1/2 px-2 py-1 rounded bg-[#091526] border border-emerald-500/30 text-emerald-300 font-bold text-center text-xs focus:outline-none"
+                                    className="w-1/2 px-1 py-1 rounded bg-[#FBF9F5] border border-emerald-200 text-emerald-700 font-bold text-center text-xs"
                                   />
                                   <select
                                     value={rule.discountType}
@@ -2446,7 +2544,7 @@ export default function AdminDashboard() {
                                         discountType: e.target.value as 'percentage' | 'fixed',
                                       })
                                     }
-                                    className="w-1/2 px-1 py-1 rounded bg-[#091526] border border-emerald-500/30 text-slate-200 text-xs text-center focus:outline-none"
+                                    className="w-1/2 px-1 py-1 rounded bg-[#FBF9F5] border border-emerald-200 text-[#0D2B55] text-xs text-center"
                                   >
                                     <option value="percentage">%</option>
                                     <option value="fixed">ج.م</option>
@@ -2454,11 +2552,10 @@ export default function AdminDashboard() {
                                 </div>
                               </div>
 
-                              {/* Marketer Commission */}
-                              <div className="p-2 rounded-lg bg-[#050b14] border border-amber-500/25 space-y-1">
-                                <div className="flex justify-between items-center text-[10px]">
-                                  <span className="text-amber-300 font-bold">عمولة السيلز:</span>
-                                  <span className="text-slate-400 font-mono">ربح: {marketerCommissionAmount} ج.م</span>
+                              <div className="p-2 rounded-lg bg-white border border-[#D4AF37]/40 space-y-1">
+                                <div className="flex justify-between text-[10px]">
+                                  <span className="text-[#0D2B55] font-bold">عمولة المندوب</span>
+                                  <span className="text-slate-400 font-mono">{commAmt}ج</span>
                                 </div>
                                 <div className="flex gap-1">
                                   <input
@@ -2470,7 +2567,7 @@ export default function AdminDashboard() {
                                         commissionValue: Number(e.target.value),
                                       })
                                     }
-                                    className="w-1/2 px-2 py-1 rounded bg-[#091526] border border-amber-500/30 text-amber-300 font-bold text-center text-xs focus:outline-none"
+                                    className="w-1/2 px-1 py-1 rounded bg-[#FBF9F5] border border-[#D4AF37]/40 text-[#0D2B55] font-bold text-center text-xs"
                                   />
                                   <select
                                     value={rule.commissionType}
@@ -2479,7 +2576,7 @@ export default function AdminDashboard() {
                                         commissionType: e.target.value as 'percentage' | 'fixed',
                                       })
                                     }
-                                    className="w-1/2 px-1 py-1 rounded bg-[#091526] border border-amber-500/30 text-slate-200 text-xs text-center focus:outline-none"
+                                    className="w-1/2 px-1 py-1 rounded bg-[#FBF9F5] border border-[#D4AF37]/40 text-[#0D2B55] text-xs text-center"
                                   >
                                     <option value="percentage">%</option>
                                     <option value="fixed">ج.م</option>
@@ -2488,11 +2585,10 @@ export default function AdminDashboard() {
                               </div>
                             </div>
                           ) : (
-                            <div className="sm:w-3/5 text-center text-slate-500 text-xs italic py-2">
-                              هذا المنتج مستبعد من كود التاجر (لن يتم احتساب خصم أو عمولة عليه)
-                            </div>
+                            <span className="text-[11px] text-slate-400 sm:w-3/5 text-center">
+                              غير مشمول في هذا الكود
+                            </span>
                           )}
-
                         </div>
                       </div>
                     );
@@ -2500,29 +2596,26 @@ export default function AdminDashboard() {
                 </div>
               </div>
 
-              {/* Form Action Buttons */}
               <div className="flex gap-2 pt-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setIsAddPromoOpen(false)}
-                  className="w-1/3 py-3 rounded-xl bg-slate-800 text-slate-300 hover:text-white font-bold cursor-pointer transition-all"
+                  className="w-1/3 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-[#0D2B55] font-semibold cursor-pointer"
                 >
                   إلغاء
                 </button>
                 <button
                   type="submit"
-                  className="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 font-black text-sm shadow-md hover:brightness-110 cursor-pointer transition-all flex items-center justify-center gap-2"
+                  className="flex-1 py-3 rounded-xl bg-[#0D2B55] hover:bg-[#091F3D] text-white hover:text-[#D4AF37] font-bold shadow-md cursor-pointer flex items-center justify-center gap-1.5"
                 >
-                  <Check className="w-4 h-4 text-slate-950" />
-                  <span>حفظ بروفايل التاجر وجدول المنتجات</span>
+                  <Check className="w-4 h-4" />
+                  <span>حفظ بروفايل المندوب</span>
                 </button>
               </div>
-
             </form>
           </div>
         </div>
       )}
-
     </div>
   );
 }

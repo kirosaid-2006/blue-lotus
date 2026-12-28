@@ -4,10 +4,7 @@ import React from 'react';
 import Image from 'next/image';
 import { useStore } from '../context/StoreContext';
 import {
-  ShieldCheck,
   Truck,
-  RefreshCw,
-  MessageSquare,
   Lock,
   Send,
   MessageCircle,
@@ -25,29 +22,29 @@ export default function Footer() {
     } else if (!clean.startsWith('20') && clean.length === 10) {
       clean = '20' + clean;
     }
-    return `https://wa.me/${clean}?text=${encodeURIComponent('أهلاً، أرغب في الاستفسار بخصوص منتجات متجر Blue Lotus Skincare 🌸')}`;
+    return `https://wa.me/${clean}?text=${encodeURIComponent('أهلاً، أرغب في الاستفسار بخصوص منتجات متجر Blue Lotus Skincare')}`;
   };
 
   const renderSocialIcon = (platform: SocialPlatform) => {
     switch (platform) {
       case 'instagram':
         return (
-          <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-            <rect width="20" height="20" x="2" y="2" rx="5" ry="5"/>
-            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z"/>
-            <line x1="17.5" x2="17.51" y1="6.5" y2="6.5"/>
+          <svg className="w-4 h-4 fill-none stroke-current" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+            <rect width="20" height="20" x="2" y="2" rx="5" ry="5" />
+            <path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" />
+            <line x1="17.5" x2="17.51" y1="6.5" y2="6.5" />
           </svg>
         );
       case 'facebook':
         return (
           <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-            <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/>
+            <path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z" />
           </svg>
         );
       case 'youtube':
         return (
           <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/>
+            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
           </svg>
         );
       case 'telegram':
@@ -79,154 +76,135 @@ export default function Footer() {
 
   const getPlatformName = (platform: SocialPlatform) => {
     switch (platform) {
-      case 'instagram': return 'إنستغرام';
-      case 'facebook': return 'فيسبوك';
-      case 'tiktok': return 'تيك توك';
-      case 'whatsapp': return 'واتساب';
-      case 'telegram': return 'تيليجرام';
-      case 'youtube': return 'يوتيوب';
-      case 'x': return 'X (تويتر)';
-      case 'snapchat': return 'سناب شات';
+      case 'instagram': return 'Instagram';
+      case 'facebook': return 'Facebook';
+      case 'tiktok': return 'TikTok';
+      case 'whatsapp': return 'WhatsApp';
+      case 'telegram': return 'Telegram';
+      case 'youtube': return 'YouTube';
+      case 'x': return 'X';
+      case 'snapchat': return 'Snapchat';
       default: return platform;
     }
   };
 
   return (
-    <footer className="bg-[#0D2B55] border-t border-[#D4AF37]/30 text-slate-300 text-xs text-right pt-6 pb-4 sm:pt-10 sm:pb-8">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5 sm:space-y-8">
-        
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-6 md:gap-8">
-          
-          {/* Col 1: Brand & Social */}
-          <div className="col-span-2 md:col-span-1 space-y-2.5">
-            <div className="flex items-center gap-2.5">
-              <div className="relative w-10 h-10 sm:w-12 sm:h-12 rounded-full overflow-hidden border-2 border-[#D4AF37] bg-white p-0.5 shrink-0 shadow-sm">
-                <Image src="/logo.jpg" alt="Blue Lotus Logo" fill className="object-contain rounded-full" />
-              </div>
-              <div>
-                <h3 className="text-sm sm:text-base font-serif font-black text-white tracking-widest">
-                  BLUE LOTUS
-                </h3>
-                <p className="text-[9px] sm:text-[10px] text-[#D4AF37] font-bold">SKINCARE • براند العناية الطبيعية</p>
-              </div>
+    <footer className="bg-[#0D2B55] border-t border-[#D4AF37]/30 text-slate-300">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        {/* Main Minimal Row */}
+        <div className="flex flex-col md:flex-row items-center justify-between gap-5 md:gap-8">
+          {/* Brand */}
+          <button
+            type="button"
+            onClick={() => setCurrentView('store')}
+            className="flex items-center gap-3 cursor-pointer group shrink-0"
+          >
+            <div className="relative w-10 h-10 rounded-full overflow-hidden ring-1 ring-[#D4AF37]/80 bg-white p-0.5 shrink-0 transition-transform duration-300 group-hover:scale-105">
+              <Image
+                src="/logo.jpg"
+                alt="Blue Lotus Skincare Logo"
+                fill
+                className="object-contain rounded-full"
+              />
             </div>
+            <div className="text-right">
+              <span
+                dir="ltr"
+                className="font-serif text-base sm:text-lg font-bold text-white tracking-[0.18em] block leading-none"
+              >
+                BLUE LOTUS
+              </span>
+              <span
+                dir="ltr"
+                className="font-sans text-[9px] text-[#D4AF37] tracking-[0.2em] uppercase block mt-1"
+              >
+                SKINCARE
+              </span>
+            </div>
+          </button>
 
-            {/* Social Media Links from Admin */}
-            {storeSettings.socialLinks && storeSettings.socialLinks.length > 0 && (
-              <div className="pt-1">
-                <p className="text-[10px] sm:text-[11px] font-bold text-[#D4AF37] mb-1.5">تابعنا على السوشيال ميديا:</p>
-                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                  {storeSettings.socialLinks.map((item) => (
-                    <a
-                      key={item.id}
-                      href={item.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg bg-[#091F3D] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-[#D4AF37] hover:text-white flex items-center justify-center transition-all hover:scale-105"
-                      title={getPlatformName(item.platform)}
-                    >
-                      {renderSocialIcon(item.platform)}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            )}
+          {/* Compact Inline Navigation & Delivery Note */}
+          <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-xs text-slate-200">
+            <button
+              type="button"
+              onClick={() => setCurrentView('store')}
+              className="hover:text-[#D4AF37] transition-colors cursor-pointer font-medium"
+            >
+              المتجر
+            </button>
+            <span className="h-3 w-[1px] bg-white/15" aria-hidden="true" />
+            <button
+              type="button"
+              onClick={() => setCurrentView('tracking')}
+              className="hover:text-[#D4AF37] transition-colors cursor-pointer font-medium"
+            >
+              تتبع طلبك
+            </button>
+            <span className="h-3 w-[1px] bg-white/15" aria-hidden="true" />
+            <span className="inline-flex items-center gap-1.5 text-slate-300">
+              <Truck className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
+              <span>شحن لـ 27 محافظة</span>
+            </span>
           </div>
 
-          {/* Col 2: Customer Service */}
-          <div className="col-span-1 space-y-1.5 sm:space-y-2">
-            <h4 className="text-xs sm:text-sm font-bold text-white">خدمة العملاء</h4>
-            <ul className="space-y-1 sm:space-y-1.5 text-slate-300 text-[11px] sm:text-xs">
-              <li>
-                <button onClick={() => setCurrentView('tracking')} className="hover:text-[#D4AF37] cursor-pointer">
-                  تتبع مسار شحنتك
-                </button>
-              </li>
-              <li>
-                <button onClick={() => setCurrentView('store')} className="hover:text-[#D4AF37] cursor-pointer">
-                  تصفح المنتجات
-                </button>
-              </li>
-              <li>
-                <a
-                  href={getCleanWhatsAppLink(storeSettings.officialWhatsApp)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-emerald-400 flex items-center gap-1 cursor-pointer text-emerald-400 font-bold"
-                >
-                  <MessageSquare className="w-3 h-3 text-emerald-400" />
-                  <span>تواصل واتساب</span>
-                </a>
-              </li>
-              {storeSettings.officialWhatsApp && (
-                <li className="text-[10px] sm:text-[11px] text-slate-300 font-mono">
-                  خدمة العملاء: <span className="text-[#D4AF37] font-bold">{storeSettings.officialWhatsApp}</span>
-                </li>
-              )}
-            </ul>
-          </div>
-
-          {/* Col 3: Guarantees */}
-          <div className="col-span-1 space-y-1.5 sm:space-y-2">
-            <h4 className="text-xs sm:text-sm font-bold text-white">الضمان والتوصيل</h4>
-            <ul className="space-y-1 sm:space-y-1.5 text-slate-300 text-[11px] sm:text-xs">
-              <li className="flex items-center gap-1.5">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                <span>معاينة قبل الدفع</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <RefreshCw className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                <span>استبدال واسترجاع 14 يوم</span>
-              </li>
-              <li className="flex items-center gap-1.5">
-                <Truck className="w-3.5 h-3.5 text-[#D4AF37] shrink-0" />
-                <span>شحن لـ 27 محافظة</span>
-              </li>
-            </ul>
-          </div>
-
-          {/* Col 4: Quick Contact Card */}
-          <div className="col-span-2 md:col-span-1 space-y-1.5 sm:space-y-2 bg-[#091F3D] p-3 sm:p-4 rounded-xl sm:rounded-2xl border border-[#D4AF37]/30 shadow-md">
-            <h4 className="text-xs font-bold text-[#D4AF37] flex items-center gap-1.5">
-              <MessageCircle className="w-3.5 h-3.5 text-emerald-400" />
-              <span>محادثة فورية للطلبات</span>
-            </h4>
-            <p className="text-[10px] sm:text-[11px] text-slate-300">
-              فريق خدمة العملاء جاهز للرد على استفساراتك وتأكيد طلباتك يومياً.
-            </p>
+          {/* WhatsApp Contact & Socials */}
+          <div className="flex flex-wrap items-center justify-center gap-2.5 shrink-0">
             <a
               href={getCleanWhatsAppLink(storeSettings.officialWhatsApp)}
               target="_blank"
               rel="noopener noreferrer"
-              className="mt-1 w-full py-2 px-3 rounded-lg sm:rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all shadow-md"
+              className="inline-flex items-center gap-2 px-3.5 py-2 rounded-full bg-[#091F3D] border border-[#D4AF37]/40 hover:border-[#D4AF37] text-white hover:text-[#D4AF37] text-xs font-medium transition-all"
+              title="تواصل معنا عبر واتساب"
             >
-              <span>راسلنا على واتساب 💬</span>
+              <MessageCircle className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              <span>واتساب</span>
+              {storeSettings.officialWhatsApp && (
+                <span dir="ltr" className="text-[11px] text-[#D4AF37] tabular-nums">
+                  {storeSettings.officialWhatsApp}
+                </span>
+              )}
             </a>
-          </div>
 
+            {storeSettings.socialLinks && storeSettings.socialLinks.length > 0 && (
+              <div className="flex items-center gap-1.5">
+                {storeSettings.socialLinks.map((item) => (
+                  <a
+                    key={item.id}
+                    href={item.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-8 h-8 rounded-full bg-[#091F3D] border border-white/15 hover:border-[#D4AF37] text-slate-200 hover:text-[#D4AF37] flex items-center justify-center transition-all"
+                    title={getPlatformName(item.platform)}
+                    aria-label={getPlatformName(item.platform)}
+                  >
+                    {renderSocialIcon(item.platform)}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
-        {/* Bottom Bar with discrete subtle admin entry */}
-        <div className="pt-3 sm:pt-6 border-t border-white/10 flex items-center justify-between text-[10px] sm:text-[11px] text-slate-400">
-          <p>© 2026 Blue Lotus Skincare. جميع الحقوق محفوظة.</p>
-          
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-1 text-slate-300 font-bold">
-              <span>صُنع في مصر 🇪🇬</span>
-            </div>
+        {/* Bottom Legal Bar */}
+        <div className="mt-5 pt-4 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-[11px] text-slate-400">
+          <p className="flex flex-wrap items-center justify-center gap-1.5">
+            <span dir="ltr">© 2026 Blue Lotus Skincare.</span>
+            <span>جميع الحقوق محفوظة.</span>
+          </p>
 
-            {/* Discrete Admin Link (Locked with Password) */}
+          <div className="flex items-center gap-3">
+            <span className="text-slate-300">صُنع في مصر</span>
             <button
+              type="button"
               onClick={() => setCurrentView('admin')}
-              className="text-slate-500 hover:text-[#D4AF37] transition-colors p-1 flex items-center gap-1 cursor-pointer"
+              className="text-slate-500 hover:text-[#D4AF37] transition-colors p-1 cursor-pointer"
               title="دخول الإدارة"
               aria-label="دخول الإدارة"
             >
-              <Lock className="w-3 h-3" />
+              <Lock className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
-
       </div>
     </footer>
   );
