@@ -35,6 +35,7 @@ export default function CheckoutModal() {
     governorates,
     freeShippingThreshold,
     getCartSubtotal,
+    refreshPromoCodes,
     validatePromoCode,
     createOrder,
   } = useStore();
@@ -50,6 +51,7 @@ export default function CheckoutModal() {
   const [appliedPromo, setAppliedPromo] = useState<string>('');
   const [promoDiscount, setPromoDiscount] = useState<number>(0);
   const [promoMessage, setPromoMessage] = useState<{ text: string; isError: boolean } | null>(null);
+  const [isApplyingPromo, setIsApplyingPromo] = useState(false);
 
   // Completed order state
   const [completedOrder, setCompletedOrder] = useState<Order | null>(null);
@@ -99,18 +101,27 @@ export default function CheckoutModal() {
   const total = Math.max(0, subtotal - promoDiscount) + shippingCost;
   const totalPieces = cart.reduce((s, i) => s + i.quantity, 0);
 
-  // Validate Promo Code
-  const handleApplyPromo = () => {
-    if (!promoCodeInput.trim()) return;
-    const res = validatePromoCode(promoCodeInput, subtotal, cart);
-    if (res.valid && res.promoCode) {
-      setAppliedPromo(res.promoCode.code);
-      setPromoDiscount(res.discountAmount);
-      setPromoMessage({ text: res.message || 'تم تطبيق كود الخصم بنجاح!', isError: false });
-    } else {
-      setAppliedPromo('');
-      setPromoDiscount(0);
-      setPromoMessage({ text: res.message || 'كود غير صالح', isError: true });
+  // Validate Promo Code (auto-refreshes from Supabase if code isn't found locally — fixes stale iOS cache/bfcache!)
+  const handleApplyPromo = async () => {
+    if (!promoCodeInput.trim() || isApplyingPromo) return;
+    setIsApplyingPromo(true);
+    try {
+      let res = validatePromoCode(promoCodeInput, subtotal, cart);
+      if (!res.valid && res.message === 'كود الخصم غير موجود أو غير صحيح') {
+        const latestCodes = await refreshPromoCodes();
+        res = validatePromoCode(promoCodeInput, subtotal, cart, latestCodes);
+      }
+      if (res.valid && res.promoCode) {
+        setAppliedPromo(res.promoCode.code);
+        setPromoDiscount(res.discountAmount);
+        setPromoMessage({ text: res.message || 'تم تطبيق كود الخصم بنجاح!', isError: false });
+      } else {
+        setAppliedPromo('');
+        setPromoDiscount(0);
+        setPromoMessage({ text: res.message || 'كود غير صالح', isError: true });
+      }
+    } finally {
+      setIsApplyingPromo(false);
     }
   };
 
@@ -566,18 +577,23 @@ export default function CheckoutModal() {
             {/* Promo Code Box */}
             <div className="p-3.5 rounded-xl bg-white border border-[#0D2B55]/15 space-y-2 shadow-sm">
               <label className="block text-xs font-bold text-[#0D2B55] text-right flex items-center justify-between">
-                <span>هل لديك برومو كود أو كود مسوق؟</span>
+                <span>هل لديك كود خصم؟</span>
                 <Tag className="w-3.5 h-3.5 text-[#D4AF37]" />
               </label>
               
               <div className="flex gap-2">
                 <input
                   type="text"
+                  dir="ltr"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  autoComplete="off"
+                  spellCheck={false}
                   placeholder="أدخل الكود هنا..."
                   value={promoCodeInput}
                   onChange={(e) => setPromoCodeInput(e.target.value.toUpperCase())}
-                  disabled={!!appliedPromo}
-                  className="flex-1 px-3 py-2 rounded-lg bg-[#F8F5EE] border border-[#0D2B55]/20 text-[#0D2B55] placeholder-slate-400 text-xs uppercase font-mono tracking-wider focus:border-[#D4AF37] focus:outline-none"
+                  disabled={!!appliedPromo || isApplyingPromo}
+                  className="flex-1 px-3 py-2 rounded-lg bg-[#F8F5EE] border border-[#0D2B55]/20 text-[#0D2B55] placeholder-slate-400 text-xs uppercase font-mono tracking-wider focus:border-[#D4AF37] focus:outline-none text-right"
                 />
                 {appliedPromo ? (
                   <button
@@ -591,9 +607,10 @@ export default function CheckoutModal() {
                   <button
                     type="button"
                     onClick={handleApplyPromo}
-                    className="px-4 py-2 rounded-lg bg-[#E6F0FF] hover:bg-[#D4AF37]/20 text-[#0D2B55] border border-[#0D2B55]/20 text-xs font-bold transition-all cursor-pointer"
+                    disabled={isApplyingPromo}
+                    className="px-4 py-2 rounded-lg bg-[#E6F0FF] hover:bg-[#D4AF37]/20 text-[#0D2B55] border border-[#0D2B55]/20 text-xs font-bold transition-all cursor-pointer disabled:opacity-60 whitespace-nowrap"
                   >
-                    تطبيق
+                    {isApplyingPromo ? 'جاري التحقق...' : 'تطبيق'}
                   </button>
                 )}
               </div>

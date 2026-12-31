@@ -103,7 +103,13 @@ interface StoreContextType {
   addPromoCode: (code: Omit<PromoCode, 'id' | 'currentUses' | 'createdAt'>) => void;
   updatePromoCode: (id: string, updates: Partial<PromoCode>) => void;
   deletePromoCode: (id: string) => void;
-  validatePromoCode: (codeStr: string, subtotal: number, items?: CartItem[]) => ValidationResult;
+  refreshPromoCodes: () => Promise<PromoCode[]>;
+  validatePromoCode: (
+    codeStr: string,
+    subtotal: number,
+    items?: CartItem[],
+    overridePromoCodes?: PromoCode[]
+  ) => ValidationResult;
 
   // Orders CRUD
   createOrder: (orderData: {
@@ -140,6 +146,46 @@ const STORAGE_KEYS = {
   SETTINGS: 'blue_lotus_settings_v4',
   ADMIN_PASSWORD: 'blue_lotus_admin_pwd_v4',
   ADMIN_LOGGED_IN: 'blue_lotus_admin_auth_v4',
+};
+
+const normalizePromoCode = (raw: string): string => {
+  if (!raw) return '';
+  const arabicDigits = '٠١٢٣٤٥٦٧٨٩';
+  const persianDigits = '۰۱۲۳۴۵۶۷۸۹';
+  return raw
+    .replace(/[٠-٩]/g, (d) => String(arabicDigits.indexOf(d)))
+    .replace(/[۰-۹]/g, (d) => String(persianDigits.indexOf(d)))
+    .replace(/[\s\u200B-\u200D\uFEFF]/g, '')
+    .toUpperCase();
+};
+
+const getLocalTodayDate = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
+const safeLocalStorageSet = (key: string, value: string) => {
+  try {
+    // Never blow up iOS Safari's 5MB UTF-16 quota with huge base64 image payloads
+    if (value.length > 400_000) {
+      localStorage.removeItem(key);
+      return;
+    }
+    localStorage.setItem(key, value);
+  } catch {
+    try {
+      localStorage.removeItem(STORAGE_KEYS.PRODUCT_PROFILES);
+      localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
+      if (value.length <= 400_000) {
+        localStorage.setItem(key, value);
+      }
+    } catch {
+      // Ignore quota/privacy errors in restricted mobile browsers
+    }
+  }
 };
 
 const mergeProfileIntoProduct = (
@@ -312,24 +358,46 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const nextProfiles = profilesArrayToMap(profilesRow.social_links);
       productProfilesRef.current = nextProfiles;
       setProductProfiles(nextProfiles);
+      // Do NOT duplicate huge base64 product_profiles blobs inside iOS localStorage (5MB UTF-16 limit)
       try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCT_PROFILES, JSON.stringify(nextProfiles));
+        localStorage.removeItem(STORAGE_KEYS.PRODUCT_PROFILES);
       } catch (e) {}
       setProducts((prev) => {
         const merged = prev.map((p) => mergeProfileIntoProduct(p, nextProfiles));
-        try {
-          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
-        } catch (e) {}
+        safeLocalStorageSet(STORAGE_KEYS.PRODUCTS, JSON.stringify(merged));
         return merged;
       });
     }
   }, []);
 
+  const refreshPromoCodes = useCallback(async (): Promise<PromoCode[]> => {
+    const client = getSupabaseClient();
+    if (!client) return promoCodes;
+    try {
+      const { data: codes, error } = await client
+        .from('promo_codes')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!error && Array.isArray(codes)) {
+        const mapped = codes.map(mapDbPromoToApp);
+        setPromoCodes(mapped);
+        safeLocalStorageSet(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
+        return mapped;
+      }
+    } catch (err) {
+      console.warn('Promo codes refresh error:', err);
+    }
+    return promoCodes;
+  }, [mapDbPromoToApp, promoCodes]);
+
   const loadFromSupabase = useCallback(async (client: any) => {
     if (!client) return;
+
+    // Run each table fetch independently so a failure or storage quota issue in one NEVER blocks promo_codes / orders!
+    let latestProfiles = productProfilesRef.current;
+
+    // 1. Settings, Hero Banners & Product Profiles
     try {
-      // 1. Settings, Hero Banners & Product Profiles (in one round-trip)
-      let latestProfiles = productProfilesRef.current;
       const { data: settingRows, error: sErr } = await client
         .from('store_settings')
         .select('*')
@@ -342,33 +410,63 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         applySettingsRows(settingRows);
       }
+    } catch (err) {
+      console.warn('Supabase settings fetch error:', err);
+    }
 
-      // 2. Products (merged with latest profiles)
-      const { data: prods, error: pErr } = await client.from('products').select('*').order('created_at', { ascending: false });
-      if (!pErr && prods && prods.length > 0) {
-        const mapped = prods.map((db: any) => mergeProfileIntoProduct(mapDbProductToApp(db), latestProfiles));
-        setProducts(mapped);
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
-      }
-
-      // 3. Promo Codes
-      const { data: codes, error: cErr } = await client.from('promo_codes').select('*').order('created_at', { ascending: false });
+    // 2. Promo Codes (fetch right away so checkout discount codes are always fresh on iPhone!)
+    try {
+      const { data: codes, error: cErr } = await client
+        .from('promo_codes')
+        .select('*')
+        .order('created_at', { ascending: false });
       if (!cErr && codes) {
         const mapped = codes.map(mapDbPromoToApp);
         setPromoCodes(mapped);
-        localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
+        safeLocalStorageSet(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
       }
+    } catch (err) {
+      console.warn('Supabase promo_codes fetch error:', err);
+    }
 
-      // 4. Orders
-      const { data: ords, error: oErr } = await client.from('orders').select('*').order('created_at', { ascending: false });
+    // 3. Products (merged with latest profiles — safeLocalStorageSet protects iOS quota)
+    try {
+      const { data: prods, error: pErr } = await client
+        .from('products')
+        .select('*')
+        .order('created_at', { ascending: false });
+      if (!pErr && prods && prods.length > 0) {
+        const mapped = prods.map((db: any) =>
+          mergeProfileIntoProduct(mapDbProductToApp(db), latestProfiles)
+        );
+        setProducts(mapped);
+        safeLocalStorageSet(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
+      }
+    } catch (err) {
+      console.warn('Supabase products fetch error:', err);
+    }
+
+    // 4. Orders
+    try {
+      const { data: ords, error: oErr } = await client
+        .from('orders')
+        .select('*')
+        .order('created_at', { ascending: false });
       if (!oErr && ords) {
         const mapped = ords.map(mapDbOrderToApp);
         setOrders(mapped);
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
+        safeLocalStorageSet(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
       }
+    } catch (err) {
+      console.warn('Supabase orders fetch error:', err);
+    }
 
-      // 5. Governorates
-      const { data: govs, error: gErr } = await client.from('governorates').select('*').order('cost', { ascending: true });
+    // 5. Governorates
+    try {
+      const { data: govs, error: gErr } = await client
+        .from('governorates')
+        .select('*')
+        .order('cost', { ascending: true });
       if (!gErr && govs && govs.length > 0) {
         const mapped: GovernorateShipping[] = govs.map((g: any) => ({
           id: g.id,
@@ -377,10 +475,10 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           cost: Number(g.cost),
         }));
         setGovernorates(mapped);
-        localStorage.setItem(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
+        safeLocalStorageSet(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
       }
     } catch (err) {
-      console.warn('Supabase fetch error:', err);
+      console.warn('Supabase governorates fetch error:', err);
     }
   }, [applySettingsRows, mapDbProductToApp, mapDbPromoToApp, mapDbOrderToApp]);
 
@@ -402,9 +500,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
                   mergeProfileIntoProduct(mapDbProductToApp(db), productProfilesRef.current)
                 );
                 setProducts(mapped);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
-                } catch (e) {}
+                safeLocalStorageSet(STORAGE_KEYS.PRODUCTS, JSON.stringify(mapped));
               }
             });
           })
@@ -413,9 +509,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               if (data) {
                 const mapped = data.map(mapDbPromoToApp);
                 setPromoCodes(mapped);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
-                } catch (e) {}
+                safeLocalStorageSet(STORAGE_KEYS.PROMO_CODES, JSON.stringify(mapped));
               }
             });
           })
@@ -424,9 +518,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               if (data) {
                 const mapped = data.map(mapDbOrderToApp);
                 setOrders(mapped);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
-                } catch (e) {}
+                safeLocalStorageSet(STORAGE_KEYS.ORDERS, JSON.stringify(mapped));
               }
             });
           })
@@ -446,9 +538,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               if (data) {
                 const mapped = data.map((g: any) => ({ id: g.id, nameAr: g.name_ar, nameEn: g.name_en, cost: Number(g.cost) }));
                 setGovernorates(mapped);
-                try {
-                  localStorage.setItem(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
-                } catch (e) {}
+                safeLocalStorageSet(STORAGE_KEYS.GOVERNORATES, JSON.stringify(mapped));
               }
             });
           })
@@ -489,6 +579,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   // Initialize from LocalStorage
   useEffect(() => {
     try {
+      // Proactively purge bloated old base64 caches from iOS Safari's 5MB UTF-16 quota
+      if (isSupabaseConfigured()) {
+        try {
+          localStorage.removeItem(STORAGE_KEYS.PRODUCT_PROFILES);
+          const rawProdsCheck = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
+          if (rawProdsCheck && rawProdsCheck.length > 400_000) {
+            localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
+          }
+        } catch (e) {}
+      }
+
       let loadedProfiles: Record<string, ProductProfileMeta> = {};
       const storedProfiles = localStorage.getItem(STORAGE_KEYS.PRODUCT_PROFILES);
       if (storedProfiles) {
@@ -510,7 +611,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         const parsedProds: Product[] = JSON.parse(storedProds);
         setProducts(parsedProds.map((p) => mergeProfileIntoProduct(p, loadedProfiles)));
       } else {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
+        safeLocalStorageSet(STORAGE_KEYS.PRODUCTS, JSON.stringify(INITIAL_PRODUCTS));
       }
 
       const storedCodes = localStorage.getItem(STORAGE_KEYS.PROMO_CODES);
@@ -846,8 +947,9 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const persistProductProfiles = (nextProfiles: Record<string, ProductProfileMeta>) => {
     productProfilesRef.current = nextProfiles;
     setProductProfiles(nextProfiles);
+    // Avoid bloating iOS localStorage with duplicated base64 galleries
     try {
-      localStorage.setItem(STORAGE_KEYS.PRODUCT_PROFILES, JSON.stringify(nextProfiles));
+      localStorage.removeItem(STORAGE_KEYS.PRODUCT_PROFILES);
     } catch (e) {}
     const client = getSupabaseClient();
     if (client) {
@@ -1015,37 +1117,40 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     const newCode: PromoCode = {
       ...codeData,
       id: 'code-' + Date.now(),
-      code: codeData.code.trim().toUpperCase(),
+      code: normalizePromoCode(codeData.code),
       currentUses: 0,
-      createdAt: new Date().toISOString().split('T')[0],
+      createdAt: getLocalTodayDate(),
     };
     setPromoCodes((prev) => {
       const updated = [newCode, ...prev];
-      try {
-        localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.PROMO_CODES, JSON.stringify(updated));
       return updated;
     });
     const client = getSupabaseClient();
     if (client) {
-      client.from('promo_codes').insert({
-        id: newCode.id,
-        code: newCode.code,
-        marketer_name: newCode.marketerName,
-        marketer_phone: newCode.marketerPhone,
-        discount_type: newCode.discountType,
-        discount_value: newCode.discountValue,
-        target_type: newCode.targetType || 'all',
-        target_product_id: newCode.targetProductId || null,
-        target_product_name: newCode.targetProductName || null,
-        product_rules: newCode.productRules || [],
-        max_uses: newCode.maxUses,
-        current_uses: newCode.currentUses,
-        expiry_date: newCode.expiryDate,
-        commission_type: newCode.commissionType,
-        commission_value: newCode.commissionValue,
-        is_active: newCode.isActive,
-      }).then();
+      client
+        .from('promo_codes')
+        .insert({
+          id: newCode.id,
+          code: newCode.code,
+          marketer_name: newCode.marketerName,
+          marketer_phone: newCode.marketerPhone,
+          discount_type: newCode.discountType,
+          discount_value: newCode.discountValue,
+          target_type: newCode.targetType || 'all',
+          target_product_id: newCode.targetProductId || null,
+          target_product_name: newCode.targetProductName || null,
+          product_rules: newCode.productRules || [],
+          max_uses: newCode.maxUses,
+          current_uses: newCode.currentUses,
+          expiry_date: newCode.expiryDate,
+          commission_type: newCode.commissionType,
+          commission_value: newCode.commissionValue,
+          is_active: newCode.isActive,
+        })
+        .then(({ error }: any) => {
+          if (error) console.error('Failed to insert promo code:', error);
+        });
     }
   };
 
@@ -1056,19 +1161,17 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           ? {
               ...c,
               ...updates,
-              code: updates.code ? updates.code.trim().toUpperCase() : c.code,
+              code: updates.code !== undefined ? normalizePromoCode(updates.code) : c.code,
             }
           : c
       );
-      try {
-        localStorage.setItem(STORAGE_KEYS.PROMO_CODES, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.PROMO_CODES, JSON.stringify(updated));
       return updated;
     });
     const client = getSupabaseClient();
     if (client) {
       const dbUpdates: any = {};
-      if (updates.code !== undefined) dbUpdates.code = updates.code.trim().toUpperCase();
+      if (updates.code !== undefined) dbUpdates.code = normalizePromoCode(updates.code);
       if (updates.marketerName !== undefined) dbUpdates.marketer_name = updates.marketerName;
       if (updates.marketerPhone !== undefined) dbUpdates.marketer_phone = updates.marketerPhone;
       if (updates.discountType !== undefined) dbUpdates.discount_type = updates.discountType;
@@ -1080,7 +1183,13 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       if (updates.commissionType !== undefined) dbUpdates.commission_type = updates.commissionType;
       if (updates.commissionValue !== undefined) dbUpdates.commission_value = updates.commissionValue;
       if (updates.isActive !== undefined) dbUpdates.is_active = updates.isActive;
-      client.from('promo_codes').update(dbUpdates).eq('id', id).then();
+      client
+        .from('promo_codes')
+        .update(dbUpdates)
+        .eq('id', id)
+        .then(({ error }: any) => {
+          if (error) console.error('Failed to update promo code:', error);
+        });
     }
   };
 
@@ -1102,13 +1211,15 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const validatePromoCode = (
     codeStr: string,
     subtotal: number,
-    items?: CartItem[]
+    items?: CartItem[],
+    overridePromoCodes?: PromoCode[]
   ): ValidationResult => {
-    if (!codeStr || !codeStr.trim()) {
+    const cleanCode = normalizePromoCode(codeStr);
+    if (!cleanCode) {
       return { valid: false, discountAmount: 0 };
     }
-    const cleanCode = codeStr.trim().toUpperCase();
-    const found = promoCodes.find((c) => c.code === cleanCode);
+    const pool = overridePromoCodes || promoCodes;
+    const found = pool.find((c) => normalizePromoCode(c.code) === cleanCode);
 
     if (!found) {
       return { valid: false, discountAmount: 0, message: 'كود الخصم غير موجود أو غير صحيح' };
@@ -1122,7 +1233,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       return { valid: false, discountAmount: 0, message: 'تم استهلاك الحد الأقصى لاستخدام هذا الكود' };
     }
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = getLocalTodayDate();
     if (found.expiryDate && found.expiryDate < today) {
       return { valid: false, discountAmount: 0, message: 'انتهت صلاحية هذا الكود' };
     }
@@ -1175,7 +1286,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         discountAmount: totalDiscount,
         commissionAmount: totalCommission,
         promoCode: found,
-        message: `تم تطبيق خصم بقيمة ${totalDiscount} ج.م (كود السيلز: ${found.marketerName})`,
+        message: `تم تطبيق كود الخصم ${found.code} بنجاح — خصم بقيمة ${totalDiscount} ج.م`,
       };
     }
 
@@ -1213,7 +1324,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         discountAmount,
         commissionAmount,
         promoCode: found,
-        message: `تم تطبيق خصم ${discountAmount} ج.م على منتج (${found.targetProductName || targetItem.product.name})`,
+        message: `تم تطبيق كود الخصم ${found.code} بنجاح — خصم بقيمة ${discountAmount} ج.م`,
       };
     }
 
@@ -1237,7 +1348,7 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       discountAmount,
       commissionAmount,
       promoCode: found,
-      message: `تم تطبيق خصم بقيمة ${discountAmount} ج.م (كود المسوق: ${found.marketerName})`,
+      message: `تم تطبيق كود الخصم ${found.code} بنجاح — خصم بقيمة ${discountAmount} ج.م`,
     };
   };
 
@@ -1325,26 +1436,20 @@ export const StoreProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         }
         return prod;
       });
-      try {
-        localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.PRODUCTS, JSON.stringify(updated));
       return updated;
     });
 
     setOrders((prev) => {
       const updated = [newOrder, ...prev];
-      try {
-        localStorage.setItem(STORAGE_KEYS.ORDERS, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.ORDERS, JSON.stringify(updated));
       return updated;
     });
 
     // Save this order ID on the customer's device so they can track it anytime without memorizing the code
     setMyOrderIds((prev) => {
       const updated = [newOrder.id, ...prev.filter((id) => id !== newOrder.id)];
-      try {
-        localStorage.setItem(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
       return updated;
     });
     setActiveTrackingOrderId(newOrder.id);
@@ -1479,9 +1584,7 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
     setMyOrderIds((prev) => {
       if (prev.includes(orderId)) return prev;
       const updated = [orderId, ...prev];
-      try {
-        localStorage.setItem(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
-      } catch (e) {}
+      safeLocalStorageSet(STORAGE_KEYS.MY_ORDER_IDS, JSON.stringify(updated));
       return updated;
     });
   }, []);
@@ -1546,6 +1649,7 @@ ${order.notes ? `📝 ملاحظات: ${order.notes}\n` : ''}-------------------
         addPromoCode,
         updatePromoCode,
         deletePromoCode,
+        refreshPromoCodes,
         validatePromoCode,
         createOrder,
         updateOrderStatus,

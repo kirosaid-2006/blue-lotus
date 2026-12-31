@@ -352,7 +352,14 @@ export default function AdminDashboard() {
   }
 
   // ==================== STATS & FILTERS ====================
-  const totalSales = orders.reduce((sum, o) => (o.status !== 'cancelled' ? sum + o.total : sum), 0);
+  // Product net sales strictly EXCLUDING shipping fees paid to the courier company
+  const getOrderNetSales = (o: { subtotal: number; discount: number }) =>
+    Math.max(0, (o.subtotal || 0) - (o.discount || 0));
+
+  const totalSales = orders.reduce(
+    (sum, o) => (o.status !== 'cancelled' ? sum + getOrderNetSales(o) : sum),
+    0
+  );
   const pendingOrdersCount = orders.filter((o) => o.status === 'pending').length;
   const deliveredOrdersCount = orders.filter((o) => o.status === 'delivered').length;
   const totalCommissionsOwed = orders.reduce(
@@ -1214,14 +1221,21 @@ export default function AdminDashboard() {
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {promoCodes.map((code) => {
-                  const isExpired = new Date(code.expiryDate) < new Date();
+                  const now = new Date();
+                  const localToday = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+                  const isExpired = Boolean(code.expiryDate && code.expiryDate < localToday);
                   const isLimitReached = code.currentUses >= code.maxUses;
                   const isExpanded = !!expandedPromoIds[code.id];
 
                   const marketerOrders = orders.filter(
-                    (o) => o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
+                    (o) =>
+                      o.status !== 'cancelled' &&
+                      o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
                   );
-                  const totalSalesByRep = marketerOrders.reduce((sum, o) => sum + o.total, 0);
+                  const totalSalesByRep = marketerOrders.reduce(
+                    (sum, o) => sum + getOrderNetSales(o),
+                    0
+                  );
                   const totalCommissionsByRep = marketerOrders.reduce(
                     (sum, o) => sum + (o.marketerCommission || 0),
                     0
@@ -1229,7 +1243,7 @@ export default function AdminDashboard() {
 
                   const cleanPhone = code.marketerPhone.replace(/\s+/g, '').replace(/^0+/, '');
                   const waReportText = encodeURIComponent(
-                    `مرحباً ${code.marketerName} 🌸\nتقرير مبيعاتك في Blue Lotus Skincare:\n• كود الخصم: ${code.code}\n• عدد الطلبات: ${code.currentUses}\n• إجمالي المبيعات: ${totalSalesByRep} ج.م\n• أرباحك المستحقة: ${totalCommissionsByRep} ج.م`
+                    `مرحباً ${code.marketerName} 🌸\nتقرير مبيعاتك في Blue Lotus Skincare:\n• كود الخصم: ${code.code}\n• عدد الطلبات: ${code.currentUses}\n• إجمالي المبيعات (بدون الشحن): ${totalSalesByRep} ج.م\n• أرباحك المستحقة: ${totalCommissionsByRep} ج.م`
                   );
 
                   const rules = code.productRules || [];
@@ -1313,7 +1327,7 @@ export default function AdminDashboard() {
                           </div>
                         </div>
                         <div className="p-2 rounded-xl bg-[#EEF3FA]/70">
-                          <div className="text-[10px] text-slate-500">المبيعات</div>
+                          <div className="text-[10px] text-slate-500">المبيعات (بدون شحن)</div>
                           <div className="text-xs sm:text-sm font-bold text-emerald-700 font-mono">
                             {totalSalesByRep} ج.م
                           </div>
@@ -1466,6 +1480,7 @@ export default function AdminDashboard() {
                 <p className="text-xl sm:text-3xl font-bold text-[#0D2B55] mt-2 tabular-nums">
                   {totalSales} <span className="text-xs font-medium text-slate-400">ج.م</span>
                 </p>
+                <p className="text-[10.5px] text-slate-400 mt-1">بدون مصاريف الشحن</p>
               </div>
               <div className="p-4 sm:p-5 rounded-2xl bg-white border border-[#0D2B55]/10 shadow-sm">
                 <div className="flex items-center justify-between text-slate-500 text-xs font-semibold">
@@ -1514,7 +1529,7 @@ export default function AdminDashboard() {
                         <th className="py-2.5 px-3">الاسم</th>
                         <th className="py-2.5 px-3">الكود</th>
                         <th className="py-2.5 px-3">الاستخدامات</th>
-                        <th className="py-2.5 px-3">إجمالي المبيعات</th>
+                        <th className="py-2.5 px-3">إجمالي المبيعات (بدون الشحن)</th>
                         <th className="py-2.5 px-3">العمولة المكتسبة</th>
                       </tr>
                     </thead>
@@ -1525,7 +1540,7 @@ export default function AdminDashboard() {
                             o.status !== 'cancelled' &&
                             o.promoCodeUsed?.toUpperCase() === code.code.toUpperCase()
                         );
-                        const repSales = repOrders.reduce((s, o) => s + o.total, 0);
+                        const repSales = repOrders.reduce((s, o) => s + getOrderNetSales(o), 0);
                         const repComm = repOrders.reduce((s, o) => s + (o.marketerCommission || 0), 0);
                         return (
                           <tr key={code.id} className="hover:bg-[#FBF9F5]">
